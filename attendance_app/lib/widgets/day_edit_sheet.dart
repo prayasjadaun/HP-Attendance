@@ -71,6 +71,47 @@ class _DayEditSheetState extends State<DayEditSheet> {
   late final _note = TextEditingController(text: widget.day.note);
   bool _saving = false;
 
+  // Leave mode
+  List<LeaveType> _types = [];
+  int? _typeId;
+  bool _halfDay = false;
+  bool _loadingTypes = false;
+
+  Future<void> _loadTypes() async {
+    if (_types.isNotEmpty || _loadingTypes) return;
+    setState(() => _loadingTypes = true);
+    try {
+      _types = (await ApiService.instance.leaveTypes()).where((t) => t.isActive).toList();
+      _typeId ??= _types.isEmpty ? null : _types.first.id;
+    } on ApiException catch (e) {
+      if (mounted) context.showSnack(e.message, isError: true);
+    }
+    if (mounted) setState(() => _loadingTypes = false);
+  }
+
+  Future<void> _saveLeave() async {
+    if (_typeId == null) {
+      context.showSnack('Choose a leave type.', isError: true);
+      return;
+    }
+    setState(() => _saving = true);
+    final d = widget.day.date;
+    try {
+      // A full-day leave replaces any punches recorded that day.
+      if (!_halfDay && widget.day.punchIn != null) {
+        await ApiService.instance.clearDay(widget.employee.id, d);
+      }
+      await ApiService.instance.applyLeave(widget.employee.id, _typeId!, d, d, _halfDay, _note.text.trim());
+      if (!mounted) return;
+      context.showSnack('Leave added');
+      Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      context.showSnack(e.message, isError: true);
+      setState(() => _saving = false);
+    }
+  }
+
   bool get _isFullLeave => widget.day.status == 'leave';
   bool get _isFuture => DateUtils.dateOnly(widget.day.date).isAfter(DateUtils.dateOnly(DateTime.now()));
 
@@ -95,6 +136,7 @@ class _DayEditSheetState extends State<DayEditSheet> {
   }
 
   Future<void> _save() async {
+    if (_mode == 'leave') return _saveLeave();
     if (_mode == 'present') {
       final now = DateTime.now();
       if (_at(_in!).isAfter(now) || (_out != null && _at(_out!).isAfter(now))) {
@@ -199,9 +241,64 @@ class _DayEditSheetState extends State<DayEditSheet> {
                 children: {
                   'present': Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Present', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
                   'absent': Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Absent', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
+                  'leave': Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Leave', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
                 },
-                onValueChanged: (v) => setState(() => _mode = v ?? 'present'),
+                onValueChanged: (v) {
+                  setState(() => _mode = v ?? 'present');
+                  if (_mode == 'leave') _loadTypes();
+                },
               ),
+              if (_mode == 'leave') ...[
+                12.vGap,
+                if (_loadingTypes && _types.isEmpty)
+                  const LoadingBlock(height: 44)
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final t in _types)
+                        GestureDetector(
+                          onTap: () => setState(() => _typeId = t.id),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: _typeId == t.id ? AppColors.ink : AppColors.surface,
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
+                              border: Border.all(color: _typeId == t.id ? AppColors.ink : AppColors.border),
+                            ),
+                            child: Text(
+                              '${t.code}  ${t.name}',
+                              style: AppTextStyles.caption.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: _typeId == t.id ? Colors.white : AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                12.vGap,
+                CupertinoSlidingSegmentedControl<bool>(
+                  groupValue: _halfDay,
+                  thumbColor: AppColors.surface,
+                  backgroundColor: AppColors.background,
+                  padding: const EdgeInsets.all(3),
+                  children: {
+                    false: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text('Full day', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w700))),
+                    true: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Text('Half day', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w700))),
+                  },
+                  onValueChanged: (v) => setState(() => _halfDay = v ?? false),
+                ),
+                if (!_halfDay && widget.day.punchIn != null) ...[
+                  8.vGap,
+                  Text(
+                    'Punches recorded this day will be replaced by the leave.',
+                    style: AppTextStyles.caption.copyWith(color: AppColors.late, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ],
               if (_mode == 'present') ...[
                 12.vGap,
                 Row(
@@ -215,14 +312,14 @@ class _DayEditSheetState extends State<DayEditSheet> {
               12.vGap,
               TextField(
                 controller: _note,
-                decoration: const InputDecoration(hintText: 'Note (optional) - client visit, forgot to punch...', prefixIcon: Icon(Iconsax.note_1_copy, size: 18)),
+                decoration: InputDecoration(hintText: _mode == 'leave' ? 'Reason (optional)' : 'Note (optional) - client visit, forgot to punch...', prefixIcon: const Icon(Iconsax.note_1_copy, size: 18)),
               ),
               AppSpacing.md.vGap,
               ElevatedButton(
                 onPressed: _saving ? null : _save,
                 child: _saving
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Save'),
+                    : Text(_mode == 'leave' ? 'Add leave' : 'Save'),
               ),
               if (hasRecord)
                 TextButton.icon(
