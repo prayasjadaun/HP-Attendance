@@ -244,3 +244,23 @@ class PunchEditTests(TestCase):
                 format='json',
             )
             self.assertEqual(future.status_code, 400)
+
+
+class AutoCheckoutTests(TestCase):
+    def test_open_punch_closed_at_office_end(self):
+        from . import auto_checkout
+
+        tz = timezone.get_current_timezone()
+        emp = Employee.objects.create(emp_code='A1', name='Auto', joining_date=date(2026, 1, 1))
+        a = Attendance.objects.create(
+            employee=emp, date=date(2026, 12, 9),
+            punch_in=timezone.make_aware(datetime(2026, 12, 9, 9, 20), tz), status='late',
+        )
+        # Same day, before 18:00: stays open.
+        self.assertEqual(auto_checkout.run(timezone.make_aware(datetime(2026, 12, 9, 17, 0), tz)), 0)
+        # After 18:00: closed at exactly 18:00.
+        self.assertEqual(auto_checkout.run(timezone.make_aware(datetime(2026, 12, 9, 18, 5), tz)), 1)
+        a.refresh_from_db()
+        self.assertEqual(timezone.localtime(a.punch_out, tz).time(), time(18, 0))
+        self.assertEqual(a.worked_minutes, 520)
+        self.assertEqual(a.status, 'late')

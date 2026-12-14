@@ -41,7 +41,9 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   BulkLeaveResult? _bulk;
   int? _typeId;
   bool _halfDay = false;
-  late DateTime _start = DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
+  late DateTime _start = DateUtils.dateOnly(
+    widget.initialDate ?? DateTime.now(),
+  );
   late DateTime _end = _start;
 
   LeavePreview? _preview;
@@ -75,11 +77,14 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     setState(() => _loadingBalances = true);
     try {
       if (_multi) {
-        if (_types.isEmpty) _types = (await _api.leaveTypes()).where((t) => t.isActive).toList();
-        if (_types.every((t) => t.id != _typeId)) _typeId = _types.isEmpty ? null : _types.first.id;
+        if (_types.isEmpty)
+          _types = (await _api.leaveTypes()).where((t) => t.isActive).toList();
+        if (_types.every((t) => t.id != _typeId))
+          _typeId = _types.isEmpty ? null : _types.first.id;
       } else {
         _balances = await _api.leaveBalance(_employee!.id, _start.year);
-        if (_balances.every((b) => b.typeId != _typeId)) _typeId = _balances.isEmpty ? null : _balances.first.typeId;
+        if (_balances.every((b) => b.typeId != _typeId))
+          _typeId = _balances.isEmpty ? null : _balances.first.typeId;
       }
     } on ApiException catch (e) {
       if (mounted) context.showSnack(e.message, isError: true);
@@ -100,10 +105,24 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     try {
       if (_multi) {
         _preview = null;
-        _bulk = await _api.bulkLeave(_employees.map((e) => e.id).toList(), _typeId!, _start, end, _halfDay, '', dryRun: true);
+        _bulk = await _api.bulkLeave(
+          _employees.map((e) => e.id).toList(),
+          _typeId!,
+          _start,
+          end,
+          _halfDay,
+          '',
+          dryRun: true,
+        );
       } else {
         _bulk = null;
-        _preview = await _api.previewLeave(_employee!.id, _typeId!, _start, end, _halfDay);
+        _preview = await _api.previewLeave(
+          _employee!.id,
+          _typeId!,
+          _start,
+          end,
+          _halfDay,
+        );
       }
       _previewError = null;
     } on ApiException catch (e) {
@@ -121,8 +140,13 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
-      builder: (_) => _EmployeePicker(employees: list, selected: {for (final e in _employees) e.id}),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (_) => _EmployeePicker(
+        employees: list,
+        selected: {for (final e in _employees) e.id},
+      ),
     );
     if (picked == null || picked.isEmpty) return;
     setState(() {
@@ -162,7 +186,14 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     if (_multi) return _saveBulk();
     setState(() => _saving = true);
     try {
-      await _api.applyLeave(_employee!.id, _typeId!, _start, _halfDay ? _start : _end, _halfDay, _reason.text.trim());
+      await _api.applyLeave(
+        _employee!.id,
+        _typeId!,
+        _start,
+        _halfDay ? _start : _end,
+        _halfDay,
+        _reason.text.trim(),
+      );
       if (!mounted) return;
       context.showSnack('Leave added for ${_employee!.name}');
       Navigator.pop(context, true);
@@ -189,7 +220,10 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           _bulk = r;
           _saving = false;
         });
-        context.showSnack('No leave was added. See the list for reasons.', isError: true);
+        context.showSnack(
+          'No leave was added. See the list for reasons.',
+          isError: true,
+        );
         return;
       }
       if (r.failedCount > 0) {
@@ -197,7 +231,8 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           context,
           dialog: AppDialog<void>(
             title: 'Added for ${r.okCount} of ${r.results.length}',
-            message: '${r.failedCount} employee${r.failedCount == 1 ? ' was' : 's were'} skipped:',
+            message:
+                '${r.failedCount} employee${r.failedCount == 1 ? ' was' : 's were'} skipped:',
             icon: Iconsax.warning_2_copy,
             tone: DialogTone.warning,
             content: _BulkRows(rows: r.results.where((x) => !x.ok).toList()),
@@ -220,22 +255,38 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       if (b == null || b.days == null) return 'Add leave';
       return 'Add ${Fmt.days(b.days!)} day leave for ${b.okCount}';
     }
-    return _preview == null ? 'Add leave' : 'Add ${Fmt.days(_preview!.days)} day leave';
+    return _preview == null
+        ? 'Add leave'
+        : 'Add ${Fmt.days(_preview!.days)} day leave';
   }
 
   @override
   Widget build(BuildContext context) {
     final ready = _multi ? (_bulk?.okCount ?? 0) > 0 : _preview != null;
-    final canSave = _employees.isNotEmpty && _typeId != null && ready && !_previewing && !_saving;
+    final canSave =
+        _employees.isNotEmpty &&
+        _typeId != null &&
+        ready &&
+        !_previewing &&
+        !_saving;
     return Scaffold(
       appBar: AppBar(title: const Text('Add leave')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 140),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          140,
+        ),
         children: [
-          SectionLabel(_multi ? 'Employees  |  ${_employees.length} selected' : 'Employee'),
+          SectionLabel(
+            _multi ? 'Employees  |  ${_employees.length} selected' : 'Employee',
+          ),
           _employeeCard(),
           if (_employees.isNotEmpty) ...[
-            SectionLabel(_multi ? 'Leave type' : 'Leave type  |  ${_start.year} balance'),
+            SectionLabel(
+              _multi ? 'Leave type' : 'Leave type  |  ${_start.year} balance',
+            ),
             if (_loadingBalances && _balances.isEmpty && _types.isEmpty)
               const LoadingBlock(height: 110)
             else if (_multi)
@@ -279,8 +330,24 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
               backgroundColor: AppColors.border,
               padding: const EdgeInsets.all(3),
               children: {
-                false: Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Full day(s)', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
-                true: Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Half day', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
+                false: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Text(
+                    'Full day(s)',
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                true: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Text(
+                    'Half day',
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               },
               onValueChanged: (v) {
                 setState(() => _halfDay = v ?? false);
@@ -290,7 +357,13 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
             12.vGap,
             Row(
               children: [
-                Expanded(child: _dateBox(_halfDay ? 'Date' : 'From', _start, () => _pickDate(true))),
+                Expanded(
+                  child: _dateBox(
+                    _halfDay ? 'Date' : 'From',
+                    _start,
+                    () => _pickDate(true),
+                  ),
+                ),
                 if (!_halfDay) ...[
                   8.hGap,
                   Expanded(child: _dateBox('To', _end, () => _pickDate(false))),
@@ -301,25 +374,59 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
             _previewBox(),
             if (_multi && _bulk != null) ...[
               8.vGap,
-              AppCard(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), child: _BulkRows(rows: _bulk!.results)),
+              AppCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: _BulkRows(rows: _bulk!.results),
+              ),
             ],
             const SectionLabel('Reason'),
             TextField(
               controller: _reason,
               maxLength: 200,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(hintText: 'e.g. Fever, family function (optional)', counterText: ''),
+              decoration: const InputDecoration(
+                hintText: 'e.g. Fever, family function (optional)',
+                counterText: '',
+              ),
             ),
           ],
         ],
       ),
       bottomSheet: Container(
-        color: AppColors.background,
-        padding: EdgeInsets.fromLTRB(AppSpacing.md, 8, AppSpacing.md, MediaQuery.paddingOf(context).bottom + 12),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border, width: 1.2)),
+          color: AppColors.background,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadius.xl),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 8,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          8,
+          AppSpacing.md,
+          MediaQuery.paddingOf(context).bottom + 12,
+        ),
         child: ElevatedButton(
           onPressed: canSave ? _save : null,
           child: _saving
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
               : Text(_saveLabel),
         ),
       ),
@@ -335,8 +442,15 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       leading = Container(
         width: 42,
         height: 42,
-        decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
-        child: const Icon(Iconsax.people_copy, color: AppColors.primary, size: 20),
+        decoration: BoxDecoration(
+          color: AppColors.primarySoft,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: const Icon(
+          Iconsax.people_copy,
+          color: AppColors.primary,
+          size: 20,
+        ),
       );
       title = 'Choose employees';
       subtitle = 'Pick one or select many for the same leave';
@@ -379,15 +493,28 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
-                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.caption),
+                Text(
+                  title,
+                  style: AppTextStyles.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption,
+                ),
               ],
             ),
           ),
           if (!locked)
             Text(
               _employees.isEmpty ? 'Select' : 'Change',
-              style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
+              ),
             ),
         ],
       ),
@@ -405,8 +532,14 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label.toUpperCase(), style: AppTextStyles.overline.copyWith(fontSize: 9.5)),
-              Text(DateFormat('EEE, dd MMM').format(d), style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                label.toUpperCase(),
+                style: AppTextStyles.overline.copyWith(fontSize: 9.5),
+              ),
+              Text(
+                DateFormat('EEE, dd MMM').format(d),
+                style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700),
+              ),
             ],
           ),
         ),
@@ -429,9 +562,15 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     } else if (_multi && _bulk != null) {
       final b = _bulk!;
       final ok = b.okCount;
-      color = b.failedCount == 0 ? AppColors.success : (ok == 0 ? AppColors.error : AppColors.warning);
-      icon = b.failedCount == 0 ? Iconsax.tick_circle_copy : Iconsax.warning_2_copy;
-      final days = b.days == null ? '' : '${_halfDay ? 'Half day (0.5)' : '${Fmt.days(b.days!)} working day${b.days == 1 ? '' : 's'}'} each  |  ';
+      color = b.failedCount == 0
+          ? AppColors.success
+          : (ok == 0 ? AppColors.error : AppColors.warning);
+      icon = b.failedCount == 0
+          ? Iconsax.tick_circle_copy
+          : Iconsax.warning_2_copy;
+      final days = b.days == null
+          ? ''
+          : '${_halfDay ? 'Half day (0.5)' : '${Fmt.days(b.days!)} working day${b.days == 1 ? '' : 's'}'} each  |  ';
       text = b.failedCount == 0
           ? '${days}Ready for all $ok employees'
           : '$days$ok ready, ${b.failedCount} will be skipped';
@@ -439,7 +578,9 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       color = AppColors.success;
       icon = Iconsax.tick_circle_copy;
       final p = _preview!;
-      final left = p.remainingAfter == null ? 'no limit' : '${Fmt.days(p.remainingAfter!)} left after this';
+      final left = p.remainingAfter == null
+          ? 'no limit'
+          : '${Fmt.days(p.remainingAfter!)} left after this';
       text = _halfDay
           ? 'Half day leave (0.5)  |  $left'
           : '${Fmt.days(p.days)} working day${p.days == 1 ? '' : 's'} (weekly offs and holidays skipped)  |  $left';
@@ -448,12 +589,23 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     }
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.md)),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
       child: Row(
         children: [
           Icon(icon, size: 18, color: color),
           10.hGap,
-          Expanded(child: Text(text, style: AppTextStyles.caption.copyWith(color: color, fontWeight: FontWeight.w600))),
+          Expanded(
+            child: Text(
+              text,
+              style: AppTextStyles.caption.copyWith(
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -461,7 +613,11 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
 }
 
 class _TypeCard extends StatelessWidget {
-  const _TypeCard({required this.type, required this.selected, required this.onTap});
+  const _TypeCard({
+    required this.type,
+    required this.selected,
+    required this.onTap,
+  });
   final LeaveType type;
   final bool selected;
   final VoidCallback onTap;
@@ -478,7 +634,10 @@ class _TypeCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? AppColors.ink : AppColors.surface,
           borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: selected ? AppColors.ink : AppColors.border, width: selected ? 1.5 : 1),
+          border: Border.all(
+            color: selected ? AppColors.ink : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -487,7 +646,14 @@ class _TypeCard extends StatelessWidget {
               children: [
                 Tag(type.code, color: color, filled: selected),
                 const Spacer(),
-                if (!type.isPaid) Text('Unpaid', style: AppTextStyles.caption.copyWith(fontSize: 9.5, color: selected ? AppColors.inkMuted : null)),
+                if (!type.isPaid)
+                  Text(
+                    'Unpaid',
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 9.5,
+                      color: selected ? AppColors.inkMuted : null,
+                    ),
+                  ),
               ],
             ),
             const Spacer(),
@@ -495,11 +661,19 @@ class _TypeCard extends StatelessWidget {
               type.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, color: selected ? Colors.white : AppColors.textPrimary),
+              style: AppTextStyles.body.copyWith(
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : AppColors.textPrimary,
+              ),
             ),
             Text(
-              type.quota == null ? 'No limit' : '${Fmt.days(type.quota!)} / year',
-              style: AppTextStyles.caption.copyWith(fontSize: 11, color: selected ? AppColors.inkMuted : null),
+              type.quota == null
+                  ? 'No limit'
+                  : '${Fmt.days(type.quota!)} / year',
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 11,
+                color: selected ? AppColors.inkMuted : null,
+              ),
             ),
           ],
         ),
@@ -536,12 +710,23 @@ class _BulkRows extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(r.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      Text(
+                        r.name,
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                      ),
                       Text(
                         r.ok
-                            ? (r.remainingAfter == null ? 'OK' : '${Fmt.days(r.remainingAfter!)} left after this')
+                            ? (r.remainingAfter == null
+                                  ? 'OK'
+                                  : '${Fmt.days(r.remainingAfter!)} left after this')
                             : (r.error ?? 'Cannot add'),
-                        style: AppTextStyles.caption.copyWith(fontSize: 11.5, color: r.ok ? null : AppColors.error),
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 11.5,
+                          color: r.ok ? null : AppColors.error,
+                        ),
                       ),
                     ],
                   ),
@@ -576,21 +761,37 @@ class _EmployeePickerState extends State<_EmployeePicker> {
   @override
   Widget build(BuildContext context) {
     final q = _q.toLowerCase();
-    final list = widget.employees.where((e) => e.name.toLowerCase().contains(q) || e.empCode.toLowerCase().contains(q)).toList();
+    final list = widget.employees
+        .where(
+          (e) =>
+              e.name.toLowerCase().contains(q) ||
+              e.empCode.toLowerCase().contains(q),
+        )
+        .toList();
     final allShown = list.isNotEmpty && list.every((e) => _sel.contains(e.id));
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.8,
       maxChildSize: 0.92,
       builder: (context, controller) => Padding(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 0),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          0,
+        ),
         child: Column(
           children: [
             const SheetGrabber(),
             12.vGap,
             Row(
               children: [
-                Expanded(child: Text('Select employees', style: AppTextStyles.heading.copyWith(fontSize: 19))),
+                Expanded(
+                  child: Text(
+                    'Select employees',
+                    style: AppTextStyles.heading.copyWith(fontSize: 19),
+                  ),
+                ),
                 TextButton(
                   onPressed: list.isEmpty
                       ? null
@@ -608,7 +809,10 @@ class _EmployeePickerState extends State<_EmployeePicker> {
             8.vGap,
             TextField(
               onChanged: (v) => setState(() => _q = v),
-              decoration: const InputDecoration(hintText: 'Search employee', prefixIcon: Icon(Iconsax.search_normal_1_copy, size: 19)),
+              decoration: const InputDecoration(
+                hintText: 'Search employee',
+                prefixIcon: Icon(Iconsax.search_normal_1_copy, size: 19),
+              ),
             ),
             12.vGap,
             Expanded(
@@ -629,10 +833,25 @@ class _EmployeePickerState extends State<_EmployeePicker> {
                                 12.hGap,
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text(e.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
-                                      Text([e.empCode, if (e.designation.isNotEmpty) e.designation].join('  |  '), style: AppTextStyles.caption.copyWith(fontSize: 11)),
+                                      Text(
+                                        e.name,
+                                        style: AppTextStyles.body.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        [
+                                          e.empCode,
+                                          if (e.designation.isNotEmpty)
+                                            e.designation,
+                                        ].join('  |  '),
+                                        style: AppTextStyles.caption.copyWith(
+                                          fontSize: 11,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -648,14 +867,26 @@ class _EmployeePickerState extends State<_EmployeePicker> {
               ),
             ),
             Padding(
-              padding: EdgeInsets.only(top: 8, bottom: MediaQuery.paddingOf(context).bottom + 12),
+              padding: EdgeInsets.only(
+                top: 8,
+                bottom: MediaQuery.paddingOf(context).bottom + 12,
+              ),
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: _sel.isEmpty
                       ? null
-                      : () => Navigator.pop(context, widget.employees.where((e) => _sel.contains(e.id)).toList()),
-                  child: Text(_sel.isEmpty ? 'Select employees' : 'Done  |  ${_sel.length} selected'),
+                      : () => Navigator.pop(
+                          context,
+                          widget.employees
+                              .where((e) => _sel.contains(e.id))
+                              .toList(),
+                        ),
+                  child: Text(
+                    _sel.isEmpty
+                        ? 'Select employees'
+                        : 'Done  |  ${_sel.length} selected',
+                  ),
                 ),
               ),
             ),
@@ -678,8 +909,13 @@ class _Check extends StatelessWidget {
     decoration: BoxDecoration(
       color: on ? AppColors.primary : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: on ? AppColors.primary : AppColors.border, width: 1.6),
+      border: Border.all(
+        color: on ? AppColors.primary : AppColors.border,
+        width: 1.6,
+      ),
     ),
-    child: on ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+    child: on
+        ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+        : null,
   );
 }
