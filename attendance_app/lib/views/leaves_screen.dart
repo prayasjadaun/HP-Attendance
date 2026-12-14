@@ -20,7 +20,8 @@ import 'apply_leave_screen.dart';
 import '../widgets/refresh_indicator_wrapper.dart';
 import '../widgets/app_action_sheet.dart';
 
-enum _View { upcoming, past, cancelled }
+/// today: running today (incl. multi-day leaves that started earlier).
+enum _View { today, upcoming, past, cancelled }
 
 class LeavesScreen extends StatefulWidget {
   const LeavesScreen({super.key});
@@ -35,7 +36,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
   List<Leave> _all = [];
   bool _loading = true;
   String? _error;
-  _View _view = _View.upcoming;
+  _View? _view; // null until first load: today if anyone is on leave
   String _q = '';
 
   @override
@@ -80,7 +81,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
     final onLeaveToday = active
         .where((l) => !l.start.isAfter(today) && !l.end.isBefore(today))
         .toList();
-    final upcoming = active.where((l) => !l.end.isBefore(today)).toList()
+    final upcoming = active.where((l) => l.start.isAfter(today)).toList()
       ..sort((a, b) => a.start.compareTo(b.start));
     final past = active.where((l) => l.end.isBefore(today)).toList();
     final cancelled = _all.where((l) => l.isCancelled).toList();
@@ -91,7 +92,9 @@ class _LeavesScreenState extends State<LeavesScreen> {
         )
         .fold<double>(0, (s, l) => s + l.days);
 
-    var list = switch (_view) {
+    final view = _view ?? (onLeaveToday.isNotEmpty ? _View.today : _View.upcoming);
+    var list = switch (view) {
+      _View.today => onLeaveToday,
       _View.upcoming => upcoming,
       _View.past => past,
       _View.cancelled => cancelled,
@@ -173,12 +176,13 @@ class _LeavesScreenState extends State<LeavesScreen> {
                     ),
                     AppSpacing.md.vGap,
                     CupertinoSlidingSegmentedControl<_View>(
-                      groupValue: _view,
+                      groupValue: view,
                       thumbColor: AppColors.surface,
                       backgroundColor: AppColors.border,
                       padding: const EdgeInsets.all(3),
                       children: {
                         for (final (v, label, n) in [
+                          (_View.today, 'Today', onLeaveToday.length),
                           (_View.upcoming, 'Upcoming', upcoming.length),
                           (_View.past, 'Past', past.length),
                           (_View.cancelled, 'Cancelled', cancelled.length),
@@ -187,15 +191,16 @@ class _LeavesScreenState extends State<LeavesScreen> {
                             padding: const EdgeInsets.symmetric(vertical: 9),
                             child: Text(
                               '$label $n',
+                              maxLines: 1,
                               style: AppTextStyles.body.copyWith(
                                 fontWeight: FontWeight.w700,
-                                fontSize: 13,
+                                fontSize: 12,
                               ),
                             ),
                           ),
                       },
                       onValueChanged: (v) =>
-                          setState(() => _view = v ?? _View.upcoming),
+                          setState(() => _view = v ?? view),
                     ),
                     12.vGap,
                     TextField(
@@ -220,14 +225,17 @@ class _LeavesScreenState extends State<LeavesScreen> {
                     else if (list.isEmpty)
                       EmptyState(
                         icon: Iconsax.airplane_copy,
-                        title: switch (_view) {
+                        title: switch (view) {
+                          _View.today => 'Nobody is on leave today',
                           _View.upcoming => 'No upcoming leaves',
                           _View.past => 'No past leaves in $_year',
                           _View.cancelled => 'Nothing cancelled',
                         },
-                        message: _view == _View.upcoming
-                            ? 'Tap + to add a leave for someone.'
-                            : null,
+                        message: switch (view) {
+                          _View.today || _View.upcoming => 'Tap + to add a leave for someone.',
+                          _View.past => 'Only leaves added in the app show here. Days marked absent are in the Calendar tab.',
+                          _View.cancelled => null,
+                        },
                       )
                     else
                       for (final g in groups.entries) ...[

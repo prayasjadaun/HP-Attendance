@@ -5,15 +5,14 @@ import 'package:intl/intl.dart';
 import '../core/formatters.dart';
 import '../core/haptics.dart';
 import '../core/periods.dart';
-import '../core/ui.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/common.dart';
-import '../widgets/day_edit_sheet.dart';
+import 'calendar_day_screen.dart';
+import '../widgets/day_stats.dart';
 import '../widgets/home_app_bar.dart';
 import '../widgets/pickers.dart';
 import '../widgets/refresh_indicator_wrapper.dart';
@@ -27,8 +26,6 @@ class CalendarScreen extends StatefulWidget {
   State<CalendarScreen> createState() => _CalendarScreenState();
 }
 
-enum _DayFilter { all, present, late, absent, leave, none }
-
 class _CalendarScreenState extends State<CalendarScreen> {
   final _api = ApiService.instance;
   final Map<String, RangeReport> _cache = {};
@@ -38,7 +35,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
   RangeReport? _report;
   String? _error;
   bool _loading = false;
-  _DayFilter _filter = _DayFilter.all;
 
   String _key(DateTime m) => '${m.year}-${m.month}';
 
@@ -86,7 +82,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _report = _cache[_key(m)];
       final today = DateUtils.dateOnly(now);
       _selected = (m.year == today.year && m.month == today.month) ? today : DateTime(m.year, m.month, 1);
-      _filter = _DayFilter.all;
     });
     _load();
   }
@@ -104,9 +99,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _month = DateTime(d.year, d.month);
       _selected = DateUtils.dateOnly(d);
       _report = _cache[_key(_month)];
-      _filter = _DayFilter.all;
     });
     _load();
+    if (mounted) _openDay(DateUtils.dateOnly(d));
   }
 
   void _goToday() {
@@ -115,38 +110,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _month = DateTime(now.year, now.month);
       _selected = DateUtils.dateOnly(now);
       _report = _cache[_key(_month)];
-      _filter = _DayFilter.all;
     });
     _load();
   }
 
-  /// Every employee's entry for [day].
-  List<(EmployeeReportRow, ReportDay)> _entries(DateTime day) {
-    final r = _report;
-    if (r == null) return const [];
-    final out = <(EmployeeReportRow, ReportDay)>[];
-    for (final row in r.rows) {
-      for (final d in row.days) {
-        if (DateUtils.isSameDay(d.date, day)) {
-          out.add((row, d));
-          break;
-        }
-      }
-    }
-    return out;
-  }
-
-  Future<void> _openDay(EmployeeReportRow row, ReportDay day) async {
-    if (day.date.isAfter(DateTime.now())) {
-      context.showSnack('That day has not come yet. Use Leaves for future dates.');
-      return;
-    }
-    final employee = Employee.fromJson(row.employee);
-    final changed = await DayEditSheet.show(context, employee, day, officeEnd: _report?.office['office_end']);
-    if (changed && mounted) {
-      _cache.remove(_key(_month));
-      _load(force: true);
-    }
+  /// Everyone's attendance for [day] on its own screen.
+  Future<void> _openDay(DateTime day) async {
+    AppHaptics.selection();
+    setState(() => _selected = day);
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => CalendarDayScreen(date: day)));
+    // Something may have been edited there.
+    if (mounted) _refresh();
   }
 
   @override
@@ -158,7 +132,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           HomeAppBar(
-            scrolledSubtitle: 'Calendar  |  ${Fmt.shortDay(_selected)}',
+            scrolledSubtitle: 'Calendar  |  ${DateFormat('MMMM yyyy').format(_month)}',
             actions: [
               CircleAction(icon: Iconsax.search_status_copy, onTap: _jump),
               CircleAction(icon: Iconsax.calendar_tick_copy, onTap: _goToday, dark: true),
@@ -176,7 +150,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     children: [
                       _monthCard(),
                       12.vGap,
-                      _dayPanel(),
+                      if (_error != null && _report == null)
+                        EmptyState(
+                          icon: Iconsax.wifi_square_copy,
+                          title: 'Could not load',
+                          message: _error,
+                          action: OutlinedButton(onPressed: () => _load(force: true), child: const Text('Retry')),
+                        )
+                      else
+                        _monthSummary(),
                     ],
                   ),
                 ),
@@ -253,17 +235,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             final day = DateTime(_month.year, _month.month, n);
                             return _DayCell(
                               day: day,
-                              stats: _DayStats.of(_entries(day)),
+                              stats: DayStats.of(entriesFor(_report, day)),
                               selected: DateUtils.isSameDay(day, _selected),
                               isToday: day == today,
                               isFuture: day.isAfter(today),
-                              onTap: () {
-                                AppHaptics.selection();
-                                setState(() {
-                                  _selected = day;
-                                  _filter = _DayFilter.all;
-                                });
-                              },
+                              onTap: () => _openDay(day),
                             );
                           }(),
                         ),
@@ -309,297 +285,46 @@ class _CalendarScreenState extends State<CalendarScreen> {
     ],
   );
 
-  // ─────────────────────────────────────────────── selected day
-
-  Widget _dayPanel() {
-    if (_error != null && _report == null) {
-      return EmptyState(
-        icon: Iconsax.wifi_square_copy,
-        title: 'Could not load',
-        message: _error,
-        action: OutlinedButton(onPressed: () => _load(force: true), child: const Text('Retry')),
-      );
-    }
-    if (_report == null) return const LoadingBlock(height: 260);
-
-    final entries = _entries(_selected);
-    final s = _DayStats.of(entries);
-    final today = DateUtils.dateOnly(DateTime.now());
-    final isFuture = _selected.isAfter(today);
-    final holidayName = entries.map((e) => e.$2.holidayName).whereType<String>().firstOrNull;
-
-    bool matches(ReportDay d) => switch (_filter) {
-      _DayFilter.all => true,
-      _DayFilter.present => _DayStats.isPresent(d.status),
-      _DayFilter.late => d.status == 'late',
-      _DayFilter.absent => d.status == 'absent',
-      _DayFilter.leave => d.status == 'leave' || d.leaveCode != null,
-      _DayFilter.none => d.status == 'not_marked',
-    };
-    final shown = entries.where((e) => e.$2.status != 'not_joined' && matches(e.$2)).toList()
-      ..sort((a, b) => _rank(a.$2).compareTo(_rank(b.$2)) != 0
-          ? _rank(a.$2).compareTo(_rank(b.$2))
-          : a.$1.name.compareTo(b.$1.name));
-
-    Widget chip(_DayFilter f, int n, String label, Color color) => Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: FilterChipTile(
-        value: '$n',
-        label: label,
-        color: color,
-        selected: _filter == f,
-        onTap: () => setState(() => _filter = _filter == f ? _DayFilter.all : f),
-      ),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Day summary (dark)
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.lg)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _monthSummary() {
+    final r = _report;
+    if (r == null) return const SizedBox.shrink();
+    Widget stat(String v, String label, Color c) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(v, style: AppTextStyles.number.copyWith(fontSize: 20)),
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          (_selected == today ? 'Today' : DateFormat('EEEE').format(_selected)).toUpperCase(),
-                          style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted),
-                        ),
-                        Text(
-                          DateFormat('dd MMMM yyyy').format(_selected),
-                          style: AppTextStyles.heading.copyWith(color: Colors.white, fontSize: 20),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (holidayName != null)
-                    Tag(holidayName, color: AppColors.holiday, filled: true)
-                  else if (s.weeklyOff > 0 && s.counted == 0)
-                    const Tag('Week off', color: AppColors.weeklyOff, filled: true)
-                  else if (isFuture)
-                    const Tag('Upcoming', color: AppColors.inkMuted, filled: true),
-                ],
-              ),
-              14.vGap,
-              Row(
-                children: [
-                  _heroStat('${s.present}', 'Present', AppColors.mint),
-                  _heroStat('${s.late}', 'Late', AppColors.warning),
-                  _heroStat('${s.absent}', 'Absent', const Color(0xFFFB7185)),
-                  _heroStat('${s.leave}', 'Leave', const Color(0xFF38BDF8)),
-                ],
-              ),
-              if (s.counted > 0) ...[
-                12.vGap,
-                _SegmentBar(stats: s, height: 6, track: AppColors.inkRaised),
-              ],
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+              5.hGap,
+              Text(label, style: AppTextStyles.caption.copyWith(fontSize: 11)),
             ],
           ),
-        ),
-        12.vGap,
-        SizedBox(
-          height: 38,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              chip(_DayFilter.all, entries.where((e) => e.$2.status != 'not_joined').length, 'All', AppColors.primary),
-              chip(_DayFilter.present, s.present, 'Present', AppColors.success),
-              chip(_DayFilter.late, s.late, 'Late', AppColors.late),
-              chip(_DayFilter.absent, s.absent, 'Absent', AppColors.absent),
-              chip(_DayFilter.leave, s.leave, 'Leave', AppColors.leave),
-              if (s.notMarked > 0) chip(_DayFilter.none, s.notMarked, 'No record', AppColors.notMarked),
-            ],
-          ),
-        ),
-        12.vGap,
-        if (shown.isEmpty)
-          const EmptyState(icon: Iconsax.people_copy, title: 'Nobody here', message: 'No employee matches this filter on this day.')
-        else
-          GroupedList(children: [for (final e in shown) _employeeRow(e.$1, e.$2)]),
-      ],
-    );
-  }
-
-  static int _rank(ReportDay d) => switch (d.status) {
-    'absent' => 0,
-    'not_marked' => 1,
-    'leave' => 2,
-    'late' => 3,
-    'half_day' => 4,
-    'on_time' => 5,
-    _ => 6,
-  };
-
-  Widget _heroStat(String value, String label, Color color) => Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(value, style: AppTextStyles.number.copyWith(fontSize: 24, color: Colors.white)),
-        Row(
-          children: [
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-            5.hGap,
-            Text(label, style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted, fontSize: 11.5)),
-          ],
-        ),
-      ],
-    ),
-  );
-
-  Widget _employeeRow(EmployeeReportRow row, ReportDay d) {
-    final employee = Employee.fromJson(row.employee);
-    final style = StatusStyle.of(d.status);
-    final String line;
-    if (d.punchIn != null) {
-      final parts = <String>[
-        'In ${Fmt.hhmm(d.punchIn)}',
-        d.punchOut == null ? 'No punch out' : 'Out ${Fmt.hhmm(d.punchOut)}',
-        if (d.lateMinutes > 0) 'Late ${Fmt.minutes(d.lateMinutes)}',
-      ];
-      line = parts.join('  |  ');
-    } else if (d.status == 'leave') {
-      line = d.leaveCode == null ? 'On leave' : '${d.leaveCode} leave';
-    } else if (d.status == 'not_marked') {
-      line = d.date.isAfter(DateTime.now()) ? 'Upcoming' : 'No record  |  tap to add';
-    } else if (d.note.isNotEmpty) {
-      line = d.note;
-    } else {
-      line = style.label;
-    }
-    return InkWell(
-      onTap: () => _openDay(row, d),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        child: Row(
-          children: [
-            EmployeeAvatar(employee, size: 40, dot: d.status == 'not_marked' ? null : style.color),
-            12.hGap,
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          employee.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      if (d.leaveCode != null && d.status != 'leave') ...[
-                        6.hGap,
-                        Tag('${d.leaveCode} half', color: AppColors.leave),
-                      ],
-                    ],
-                  ),
-                  2.vGap,
-                  Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.caption.copyWith(fontSize: 11.5)),
-                ],
-              ),
-            ),
-            8.hGap,
-            StatusPill(d.status, dense: true),
-          ],
-        ),
+        ],
       ),
     );
-  }
-}
-
-/// Team counts for one day.
-class _DayStats {
-  _DayStats({
-    required this.present,
-    required this.late,
-    required this.absent,
-    required this.leave,
-    required this.notMarked,
-    required this.holiday,
-    required this.weeklyOff,
-  });
-
-  final int present;
-  final int late;
-  final int absent;
-  final int leave;
-  final int notMarked;
-  final int holiday;
-  final int weeklyOff;
-
-  /// Employees with a real status on a working day.
-  int get counted => present + absent + leave + notMarked;
-
-  static bool isPresent(String s) => s == 'on_time' || s == 'late' || s == 'half_day';
-
-  static _DayStats of(List<(EmployeeReportRow, ReportDay)> entries) {
-    var present = 0, late = 0, absent = 0, leave = 0, none = 0, holiday = 0, off = 0;
-    for (final (_, d) in entries) {
-      switch (d.status) {
-        case 'on_time' || 'half_day':
-          present++;
-        case 'late':
-          present++;
-          late++;
-        case 'absent':
-          absent++;
-        case 'leave':
-          leave++;
-        case 'not_marked':
-          none++;
-        case 'holiday':
-          holiday++;
-        case 'weekly_off':
-          off++;
-      }
-      if (d.leaveCode != null && d.status != 'leave') leave++;
+    var leave = 0.0;
+    for (final row in r.rows) {
+      leave += row.summary.leaveDays;
     }
-    return _DayStats(
-      present: present,
-      late: late,
-      absent: absent,
-      leave: leave,
-      notMarked: none,
-      holiday: holiday,
-      weeklyOff: off,
-    );
-  }
-}
-
-class _SegmentBar extends StatelessWidget {
-  const _SegmentBar({required this.stats, this.height = 4, this.track = AppColors.divider});
-  final _DayStats stats;
-  final double height;
-  final Color track;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = stats;
-    final parts = [
-      (s.present, AppColors.success),
-      (s.absent, AppColors.absent),
-      (s.leave, AppColors.leave),
-      (s.notMarked, track),
-    ];
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(height),
-      child: SizedBox(
-        height: height,
-        child: Row(
-          children: [
-            for (final (n, c) in parts)
-              if (n > 0) Expanded(flex: n, child: Container(color: c)),
-            if (s.counted == 0) Expanded(child: Container(color: track)),
-          ],
-        ),
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${DateFormat('MMMM').format(_month).toUpperCase()} SO FAR', style: AppTextStyles.overline),
+          10.vGap,
+          Row(
+            children: [
+              stat('${r.total('present')}', 'Present', AppColors.success),
+              stat('${r.total('late')}', 'Late', AppColors.late),
+              stat('${r.total('absent')}', 'Absent', AppColors.absent),
+              stat(Fmt.days(leave), 'Leave', AppColors.leave),
+            ],
+          ),
+          10.vGap,
+          Text('Employee-days across the team. Tap any date for the full list.', style: AppTextStyles.caption.copyWith(fontSize: 11)),
+        ],
       ),
     );
   }
@@ -616,7 +341,7 @@ class _DayCell extends StatelessWidget {
   });
 
   final DateTime day;
-  final _DayStats stats;
+  final DayStats stats;
   final bool selected;
   final bool isToday;
   final bool isFuture;
@@ -664,7 +389,7 @@ class _DayCell extends StatelessWidget {
               ),
               const Spacer(),
               if (hasData)
-                _SegmentBar(stats: s, track: selected ? AppColors.inkRaised : AppColors.divider)
+                DaySegmentBar(stats: s, track: selected ? AppColors.inkRaised : AppColors.divider)
               else if (isHoliday)
                 Icon(Iconsax.gift_copy, size: 11, color: selected ? Colors.white : AppColors.holiday)
               else if (isOff)
