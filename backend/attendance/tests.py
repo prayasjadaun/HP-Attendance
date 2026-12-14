@@ -1,0 +1,198 @@
+from datetime import date, datetime, time
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from .models import Attendance, Employee, Holiday
+
+
+def aware(d, h, m):
+    return timezone.make_aware(datetime.combine(d, time(h, m)))
+
+
+class LateRuleTests(TestCase):
+    def setUp(self):
+        self.emp = Employee.objects.create(emp_code='E1', name='Test')
+        self.day = date(2026, 12, 14)
+
+    def make(self, h, m, out=None):
+        a = Attendance(
+            employee=self.emp,
+            date=self.day,
+            punch_in=aware(self.day, h, m),
+            punch_out=aware(self.day, *out) if out else None,
+            status='on_time',
+        )
+        a.recalculate()
+        return a
+
+    def test_before_grace_is_on_time(self):
+        a = self.make(9, 10)
+        self.assertEqual(a.status, 'on_time')
+        self.assertFalse(a.is_late)
+
+    def test_exactly_grace_is_on_time(self):
+        self.assertEqual(self.make(9, 15).status, 'on_time')
+
+    def test_after_grace_is_late_counted_from_9(self):
+        a = self.make(9, 16)
+        self.assertEqual(a.status, 'late')
+        self.assertEqual(a.late_minutes, 16)
+
+    def test_worked_and_overtime(self):
+        a = self.make(9, 0, out=(19, 30))
+        self.assertEqual(a.worked_minutes, 630)
+        self.assertEqual(a.overtime_minutes, 90)
+        self.assertEqual(a.early_leave_minutes, 0)
+
+    def test_short_day_is_half_day(self):
+        a = self.make(9, 0, out=(12, 0))
+        self.assertEqual(a.status, 'half_day')
+        self.assertEqual(a.early_leave_minutes, 360)
+
+
+class ApiTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        User.objects.create_superuser('admin', '', 'pw')
+        User.objects.create_user('staff', '', 'pw')
+        self.client = APIClient()
+        res = self.client.post('/api/auth/login/', {'username': 'admin', 'password': 'pw'})
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + res.data['token'])
+        self.emp = Employee.objects.create(
+            emp_code='E1', name='Test', joining_date=date(2026, 1, 1)
+        )
+
+    def test_non_admin_cannot_login(self):
+        res = APIClient().post('/api/auth/login/', {'username': 'staff', 'password': 'pw'})
+        self.assertEqual(res.status_code, 403)
+
+    def test_punch_flow(self):
+        now = aware(date(2026, 12, 14), 9, 20)
+        with mock.patch('django.utils.timezone.now', return_value=now):
+            res = self.client.post(f'/api/employees/{self.emp.id}/punch-in/')
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data['status'], 'late')
+            self.assertEqual(res.data['late_minutes'], 20)
+            again = self.client.post(f'/api/employees/{self.emp.id}/punch-in/')
+            self.assertEqual(again.status_code, 400)
+        later = aware(date(2026, 12, 14), 18, 30)
+        with mock.patch('django.utils.timezone.now', return_value=later):
+            res = self.client.post(f'/api/employees/{self.emp.id}/punch-out/')
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data['worked_minutes'], 550)
+            self.assertEqual(res.data['overtime_minutes'], 30)
+
+    def test_monthly_report_counts(self):
+        Holiday.objects.create(date=date(2026, 11, 3), name='Fest')
+        Attendance.objects.create(
+            employee=self.emp, date=date(2026, 11, 2), status='late',
+            punch_in=aware(date(2026, 11, 2), 9, 30),
+            punch_out=aware(date(2026, 11, 2), 18, 0), late_minutes=30,
+            worked_minutes=510,
+        )
+        Attendance.objects.create(employee=self.emp, date=date(2026, 11, 4), status='leave')
+        res = self.client.get('/api/reports/monthly/?month=2026-11')
+        s = res.data['employees'][0]['summary']
+        self.assertEqual(s['late'], 1)
+        self.assertEqual(s['leave'], 1)
+        self.assertEqual(s['holiday'], 1)
+        self.assertEqual(s['weekly_off'], 5)  # Sundays in Nov 2026
+        # 30 days - 5 Sundays - 1 holiday = 24 working; 1 late + 1 leave + 22 absent
+        self.assertEqual(s['absent'], 22)
+        self.assertEqual(s['working_days'], 24)
+        self.assertEqual(s['total_worked_minutes'], 510)
+
+    def test_export_returns_xlsx(self):
+        res = self.client.get('/api/reports/monthly/export/?month=2026-11')
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.content.startswith(b'PK'))
+
+    def test_new_employee_not_absent_before_added(self):
+        Employee.objects.create(emp_code='E2', name='New')  # added "today"
+        with mock.patch('django.utils.timezone.localdate', return_value=date.today()):
+            res = self.client.get('/api/reports/monthly/?month=2020-01')
+        names = [r['employee']['name'] for r in res.data['employees']]
+        self.assertNotIn('New', names)
+
+
+class LeaveTests(TestCase):
+    """Dec 2026: 13th and 20th are Sundays."""
+
+    def setUp(self):
+        from .models import LeaveType
+
+        User = get_user_model()
+        User.objects.create_superuser('admin', '', 'pw')
+        self.client = APIClient()
+        res = self.client.post('/api/auth/login/', {'username': 'admin', 'password': 'pw'})
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + res.data['token'])
+        self.emp = Employee.objects.create(
+            emp_code='E1', name='Test', joining_date=date(2026, 1, 1)
+        )
+        self.cl = LeaveType.objects.get(code='CL')  # 12 / year, from migration
+        Holiday.objects.create(date=date(2026, 12, 25), name='Christmas')
+
+    def apply(self, start, end=None, half=False, lt=None):
+        return self.client.post('/api/leaves/', {
+            'employee': self.emp.id,
+            'leave_type': (lt or self.cl).id,
+            'start_date': start,
+            'end_date': end or start,
+            'is_half_day': half,
+            'reason': 'Family',
+        })
+
+    def test_leave_skips_weekly_off_and_holiday(self):
+        # 24 (Thu), 25 holiday, 26 (Sat), 27 Sunday, 28 (Mon) -> 3 days
+        res = self.apply('2026-12-24', '2026-12-28')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(float(res.data['days']), 3)
+        statuses = dict(
+            Attendance.objects.filter(employee=self.emp).values_list('date', 'status')
+        )
+        self.assertEqual(len(statuses), 3)
+        self.assertNotIn(date(2026, 12, 25), statuses)
+        bal = self.client.get(f'/api/employees/{self.emp.id}/leave-balance/?year=2026')
+        cl = [b for b in bal.data['balances'] if b['code'] == 'CL'][0]
+        self.assertEqual(cl['remaining'], 9)
+
+    def test_overlap_and_balance_rejected(self):
+        self.assertEqual(self.apply('2026-12-01').status_code, 201)
+        self.assertEqual(self.apply('2026-12-01').status_code, 400)
+        res = self.apply('2026-11-02', '2026-11-30')  # 25 working days > 11 left
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('balance', res.data['detail'])
+
+    def test_cancel_restores_balance_and_days(self):
+        leave_id = self.apply('2026-12-01', '2026-12-02').data['id']
+        res = self.client.post(f'/api/leaves/{leave_id}/cancel/')
+        self.assertEqual(res.data['status'], 'cancelled')
+        self.assertFalse(Attendance.objects.filter(employee=self.emp).exists())
+
+    def test_cannot_punch_in_on_full_leave_but_can_on_half(self):
+        now = aware(date(2026, 12, 14), 9, 5)
+        self.apply('2026-12-14')
+        with mock.patch('django.utils.timezone.now', return_value=now):
+            res = self.client.post(f'/api/employees/{self.emp.id}/punch-in/')
+        self.assertEqual(res.status_code, 400)
+        Attendance.objects.all().delete()
+        from .models import Leave
+        Leave.objects.all().delete()
+        self.apply('2026-12-14', half=True)
+        with mock.patch('django.utils.timezone.now', return_value=now):
+            res = self.client.post(f'/api/employees/{self.emp.id}/punch-in/')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['leave_code'], 'CL')
+
+    def test_range_report_counts_leave_days(self):
+        self.apply('2026-12-14', half=True)
+        self.apply('2026-12-15')
+        res = self.client.get('/api/reports/?from=2026-12-14&to=2026-12-15&days=true')
+        s = res.data['employees'][0]['summary']
+        self.assertEqual(s['leave_days'], 1.5)
+        self.assertEqual(s['leave_by_type'], {'CL': 1.5})
+        self.assertEqual(res.data['label'], '14 Dec - 15 Dec 2026')
