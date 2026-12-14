@@ -196,3 +196,30 @@ class LeaveTests(TestCase):
         self.assertEqual(s['leave_days'], 1.5)
         self.assertEqual(s['leave_by_type'], {'CL': 1.5})
         self.assertEqual(res.data['label'], '14 Dec - 15 Dec 2026')
+
+
+class PunchEditTests(TestCase):
+    def setUp(self):
+        get_user_model().objects.create_superuser('admin', '', 'pw')
+        self.client = APIClient()
+        res = self.client.post('/api/auth/login/', {'username': 'admin', 'password': 'pw'})
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + res.data['token'])
+        self.emp = Employee.objects.create(emp_code='E1', name='T', joining_date=date(2026, 1, 1))
+
+    def test_edit_punch_in_recomputes_late(self):
+        now = aware(date(2026, 12, 14), 11, 0)
+        with mock.patch('django.utils.timezone.now', return_value=now):
+            self.client.post(f'/api/employees/{self.emp.id}/punch-in/', {'time': '09:40'})
+            res = self.client.put(
+                f'/api/employees/{self.emp.id}/attendance/2026-12-14/',
+                {'status': 'present', 'punch_in': aware(date(2026, 12, 14), 9, 10).isoformat()},
+                format='json',
+            )
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data['status'], 'on_time')
+            future = self.client.put(
+                f'/api/employees/{self.emp.id}/attendance/2026-12-14/',
+                {'status': 'present', 'punch_in': aware(date(2026, 12, 14), 12, 0).isoformat()},
+                format='json',
+            )
+            self.assertEqual(future.status_code, 400)

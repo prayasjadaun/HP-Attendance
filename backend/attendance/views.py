@@ -296,6 +296,8 @@ class EmployeeViewSet(viewsets.ModelViewSet):
                 value = data.get(key)
                 if value and timezone.localtime(value).date() != the_date:
                     return _bad('Punch times must be on the same date.')
+                if value and value > timezone.now():
+                    return _bad('Punch time cannot be in the future.')
             record.punch_in = data['punch_in']
             record.punch_out = data.get('punch_out')
             record.status = Attendance.STATUS_ON_TIME

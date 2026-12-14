@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 
@@ -11,8 +12,9 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import 'common.dart';
 
-/// Bottom sheet for correcting any day: set present with times, leave,
-/// absent, or clear the record. Returns true when something changed.
+/// Correct any past day / today: present with times, absent, or clear.
+/// Full-day leaves are read-only here (cancel them from Leaves).
+/// Returns true when something changed.
 class DayEditSheet extends StatefulWidget {
   const DayEditSheet({super.key, required this.employee, required this.day});
   final Employee employee;
@@ -23,9 +25,7 @@ class DayEditSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
       builder: (_) => DayEditSheet(employee: employee, day: day),
     );
     return res ?? false;
@@ -36,27 +36,16 @@ class DayEditSheet extends StatefulWidget {
 }
 
 class _DayEditSheetState extends State<DayEditSheet> {
-  late String _mode;
-  TimeOfDay? _in;
-  TimeOfDay? _out;
-  final _note = TextEditingController();
+  late String _mode = widget.day.status == 'absent' ? 'absent' : 'present';
+  late TimeOfDay? _in = _parse(widget.day.punchIn) ?? const TimeOfDay(hour: 9, minute: 0);
+  late TimeOfDay? _out = _parse(widget.day.punchOut);
+  late final _note = TextEditingController(text: widget.day.note);
   bool _saving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final d = widget.day;
-    _mode = switch (d.status) {
-      'leave' => 'leave',
-      'absent' => 'absent',
-      _ => 'present',
-    };
-    _in = _parse(d.punchIn) ?? const TimeOfDay(hour: 9, minute: 0);
-    _out = _parse(d.punchOut);
-    _note.text = d.note;
-  }
+  bool get _isFullLeave => widget.day.status == 'leave';
+  bool get _isFuture => DateUtils.dateOnly(widget.day.date).isAfter(DateUtils.dateOnly(DateTime.now()));
 
-  TimeOfDay? _parse(String? v) {
+  static TimeOfDay? _parse(String? v) {
     if (v == null) return null;
     final p = v.split(':');
     return TimeOfDay(hour: int.parse(p[0]), minute: int.parse(p[1]));
@@ -68,14 +57,26 @@ class _DayEditSheetState extends State<DayEditSheet> {
   }
 
   Future<void> _pick(bool isIn) async {
-    final t = await showTimePicker(
-      context: context,
-      initialTime: (isIn ? _in : _out) ?? const TimeOfDay(hour: 18, minute: 0),
+    final t = await context.pickTime(
+      title: isIn ? 'Punch in time' : 'Punch out time',
+      subtitle: Fmt.day(widget.day.date),
+      initial: (isIn ? _in : _out) ?? const TimeOfDay(hour: 18, minute: 0),
     );
     if (t != null) setState(() => isIn ? _in = t : _out = t);
   }
 
   Future<void> _save() async {
+    if (_mode == 'present') {
+      final now = DateTime.now();
+      if (_at(_in!).isAfter(now) || (_out != null && _at(_out!).isAfter(now))) {
+        context.showSnack('Times cannot be in the future.', isError: true);
+        return;
+      }
+      if (_out != null && !_at(_out!).isAfter(_at(_in!))) {
+        context.showSnack('Punch out must be after punch in.', isError: true);
+        return;
+      }
+    }
     setState(() => _saving = true);
     try {
       await ApiService.instance.setDay(
@@ -97,12 +98,7 @@ class _DayEditSheetState extends State<DayEditSheet> {
   }
 
   Future<void> _clear() async {
-    final ok = await context.confirm(
-      'Clear record?',
-      'This removes the attendance entry for ${Fmt.day(widget.day.date)}.',
-      ok: 'Clear',
-      destructive: true,
-    );
+    final ok = await context.confirm('Clear this day?', 'Removes the record for ${Fmt.day(widget.day.date)}.', ok: 'Clear', destructive: true);
     if (!ok) return;
     try {
       await ApiService.instance.clearDay(widget.employee.id, widget.day.date);
@@ -116,27 +112,16 @@ class _DayEditSheetState extends State<DayEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // 'absent' may be computed (no row) — clearing then is a harmless no-op.
-    final hasRecord = const {'on_time', 'late', 'half_day', 'leave', 'absent'}.contains(widget.day.status);
+    final d = widget.day;
+    final hasRecord = const {'on_time', 'late', 'half_day', 'absent'}.contains(d.status);
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.sm,
-        AppSpacing.lg,
-        MediaQuery.of(context).viewInsets.bottom + AppSpacing.lg,
-      ),
+      padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, MediaQuery.of(context).viewInsets.bottom + AppSpacing.md),
       child: SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
+            const SheetGrabber(),
             AppSpacing.md.vGap,
             Row(
               children: [
@@ -144,63 +129,78 @@ class _DayEditSheetState extends State<DayEditSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Edit attendance', style: AppTextStyles.title),
-                      Text('${widget.employee.name} · ${Fmt.day(widget.day.date)}', style: AppTextStyles.caption),
+                      Text(Fmt.day(d.date), style: AppTextStyles.heading.copyWith(fontSize: 20)),
+                      Text(widget.employee.name, style: AppTextStyles.caption),
                     ],
                   ),
                 ),
-                StatusPill(widget.day.status),
+                StatusPill(d.status),
               ],
             ),
-            if (widget.day.holidayName != null) ...[
-              AppSpacing.sm.vGap,
-              Text('Holiday: ${widget.day.holidayName}', style: AppTextStyles.caption.copyWith(color: AppColors.holiday)),
-            ],
-            AppSpacing.lg.vGap,
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'present', label: Text('Present'), icon: Icon(Iconsax.tick_circle, size: 16)),
-                ButtonSegment(value: 'leave', label: Text('Leave'), icon: Icon(Iconsax.airplane, size: 16)),
-                ButtonSegment(value: 'absent', label: Text('Absent'), icon: Icon(Iconsax.close_circle, size: 16)),
-              ],
-              selected: {_mode},
-              onSelectionChanged: (s) => setState(() => _mode = s.first),
-            ),
-            if (_mode == 'present') ...[
-              AppSpacing.md.vGap,
-              Row(
-                children: [
-                  Expanded(child: _timeBox('Punch in', _in, () => _pick(true))),
-                  AppSpacing.sm.hGap,
-                  Expanded(child: _timeBox('Punch out', _out, () => _pick(false), clearable: true)),
-                ],
-              ),
+            if (d.holidayName != null) ...[
+              8.vGap,
+              Text('Holiday: ${d.holidayName}', style: AppTextStyles.caption.copyWith(color: AppColors.holiday, fontWeight: FontWeight.w600)),
             ],
             AppSpacing.md.vGap,
-            TextField(
-              controller: _note,
-              decoration: const InputDecoration(
-                hintText: 'Note (optional) e.g. client visit, sick leave',
-                prefixIcon: Icon(Iconsax.note_1, size: 18),
-              ),
-            ),
-            AppSpacing.lg.vGap,
-            ElevatedButton(
-              onPressed: _saving ? null : _save,
-              child: _saving
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Save'),
-            ),
-            if (hasRecord) ...[
-              AppSpacing.xs.vGap,
-              Center(
-                child: TextButton.icon(
-                  onPressed: _clear,
-                  icon: const Icon(Iconsax.trash, size: 16, color: AppColors.error),
-                  label: Text('Clear record', style: AppTextStyles.body.copyWith(color: AppColors.error)),
+            if (_isFullLeave || _isFuture)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.leave.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.md)),
+                child: Row(
+                  children: [
+                    const Icon(Iconsax.airplane_copy, color: AppColors.leave, size: 20),
+                    12.hGap,
+                    Expanded(
+                      child: Text(
+                        _isFullLeave
+                            ? '${d.leaveCode ?? 'Leave'}${d.note.isNotEmpty ? ' - ${d.note}' : ''}.\nTo change this day, cancel the leave from the Leaves tab.'
+                            : 'Future days can only be set through a leave.',
+                        style: AppTextStyles.caption.copyWith(color: AppColors.leave, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ),
+              )
+            else ...[
+              CupertinoSlidingSegmentedControl<String>(
+                groupValue: _mode,
+                thumbColor: AppColors.surface,
+                backgroundColor: AppColors.background,
+                padding: const EdgeInsets.all(3),
+                children: {
+                  'present': Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Present', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
+                  'absent': Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Text('Absent', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
+                },
+                onValueChanged: (v) => setState(() => _mode = v ?? 'present'),
               ),
+              if (_mode == 'present') ...[
+                12.vGap,
+                Row(
+                  children: [
+                    Expanded(child: _timeBox('Punch in', _in, () => _pick(true), AppColors.success)),
+                    8.hGap,
+                    Expanded(child: _timeBox('Punch out', _out, () => _pick(false), AppColors.error, clearable: true)),
+                  ],
+                ),
+              ],
+              12.vGap,
+              TextField(
+                controller: _note,
+                decoration: const InputDecoration(hintText: 'Note (optional) - client visit, forgot to punch...', prefixIcon: Icon(Iconsax.note_1_copy, size: 18)),
+              ),
+              AppSpacing.md.vGap,
+              ElevatedButton(
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Save'),
+              ),
+              if (hasRecord)
+                TextButton.icon(
+                  onPressed: _clear,
+                  icon: const Icon(Iconsax.trash_copy, size: 16, color: AppColors.error),
+                  label: Text('Clear record', style: AppTextStyles.body.copyWith(color: AppColors.error, fontWeight: FontWeight.w700)),
+                ),
             ],
           ],
         ),
@@ -208,37 +208,31 @@ class _DayEditSheetState extends State<DayEditSheet> {
     );
   }
 
-  Widget _timeBox(String label, TimeOfDay? t, VoidCallback onTap, {bool clearable = false}) {
-    return InkWell(
+  Widget _timeBox(String label, TimeOfDay? t, VoidCallback onTap, Color color, {bool clearable = false}) {
+    return AppCard(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          border: Border.all(color: AppColors.border),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        child: Row(
-          children: [
-            const Icon(Iconsax.clock, size: 18, color: AppColors.primary),
-            AppSpacing.sm.hGap,
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: AppTextStyles.caption.copyWith(fontSize: 11)),
-                  Text(t == null ? 'Not set' : t.format(context),
-                      style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
-                ],
-              ),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+            child: Icon(label.contains('in') ? Iconsax.login_copy : Iconsax.logout_copy, size: 16, color: color),
+          ),
+          10.hGap,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label.toUpperCase(), style: AppTextStyles.overline.copyWith(fontSize: 9)),
+                Text(t == null ? 'Not set' : Fmt.todLabel(t), style: AppTextStyles.number.copyWith(fontSize: 14)),
+              ],
             ),
-            if (clearable && t != null)
-              GestureDetector(
-                onTap: () => setState(() => _out = null),
-                child: const Icon(Iconsax.close_circle, size: 16, color: AppColors.textSecondary),
-              ),
-          ],
-        ),
+          ),
+          if (clearable && t != null)
+            GestureDetector(onTap: () => setState(() => _out = null), child: const Icon(Iconsax.close_circle_copy, size: 16, color: AppColors.textSecondary)),
+        ],
       ),
     );
   }

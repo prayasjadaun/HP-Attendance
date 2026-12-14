@@ -13,7 +13,7 @@ import '../widgets/common.dart';
 import 'employee_detail_screen.dart';
 import 'employee_form_screen.dart';
 
-/// Full employee list including inactive ones (restore lives here).
+/// Every employee including inactive ones (restore lives here).
 class EmployeesScreen extends StatefulWidget {
   const EmployeesScreen({super.key});
 
@@ -39,15 +39,13 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     } on ApiException catch (e) {
       if (mounted) context.showSnack(e.message, isError: true);
     }
-    if (mounted) setState(() => _loading = false);
-    if (mounted) context.read<DashboardProvider>().load();
+    if (!mounted) return;
+    setState(() => _loading = false);
+    context.read<DashboardProvider>().load();
   }
 
   Future<void> _form([Employee? e]) async {
-    final saved = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => EmployeeFormScreen(employee: e)),
-    );
+    final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => EmployeeFormScreen(employee: e)));
     if (saved == true) _load();
   }
 
@@ -65,22 +63,18 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   Widget build(BuildContext context) {
     final q = _q.toLowerCase();
     final list = _all
-        .where((e) => q.isEmpty || e.name.toLowerCase().contains(q) || e.empCode.toLowerCase().contains(q))
+        .where((e) => q.isEmpty || e.name.toLowerCase().contains(q) || e.empCode.toLowerCase().contains(q) || e.department.toLowerCase().contains(q))
         .toList();
     final active = list.where((e) => e.isActive).toList();
     final inactive = list.where((e) => !e.isActive).toList();
 
     return Scaffold(
-      appBar: AppBar(title: Text('Employees (${_all.where((e) => e.isActive).length})')),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'emp-add',
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        onPressed: () => _form(),
-        child: const Icon(Iconsax.user_add),
+      appBar: AppBar(
+        title: Text('Employees (${_all.where((e) => e.isActive).length})'),
+        actions: [IconButton(onPressed: () => _form(), icon: const Icon(Iconsax.user_add_copy))],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingBlock()
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
@@ -88,62 +82,57 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                 children: [
                   TextField(
                     onChanged: (v) => setState(() => _q = v),
-                    decoration: const InputDecoration(
-                      hintText: 'Search employees',
-                      prefixIcon: Icon(Iconsax.search_normal_1, size: 20),
-                    ),
+                    decoration: const InputDecoration(hintText: 'Search employees', prefixIcon: Icon(Iconsax.search_normal_1_copy, size: 19)),
                   ),
-                  AppSpacing.md.vGap,
-                  if (list.isEmpty) const EmptyState(icon: Iconsax.people, title: 'No employees'),
-                  for (final e in active) _tile(e),
-                  if (inactive.isNotEmpty) ...[
-                    AppSpacing.md.vGap,
-                    const SectionTitle('Inactive'),
-                    for (final e in inactive) _tile(e),
+                  if (list.isEmpty) const EmptyState(icon: Iconsax.people_copy, title: 'No employees'),
+                  if (active.isNotEmpty) ...[
+                    const SectionLabel('Active'),
+                    GroupedList(children: [for (final e in active) _row(e)]),
                   ],
-                  const SizedBox(height: 80),
+                  if (inactive.isNotEmpty) ...[
+                    const SectionLabel('Inactive'),
+                    GroupedList(children: [for (final e in inactive) _row(e)]),
+                  ],
+                  AppSpacing.xl.vGap,
                 ],
               ),
             ),
     );
   }
 
-  Widget _tile(Employee e) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Opacity(
-        opacity: e.isActive ? 1 : 0.6,
-        child: AppCard(
-          padding: const EdgeInsets.all(12),
-          onTap: e.isActive
-              ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: e)))
-                  .then((_) => _load())
-              : null,
-          child: Row(
-            children: [
-              EmployeeAvatar(e, size: 40),
-              12.hGap,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(e.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
-                    Text(
-                      [e.empCode, if (e.designation.isNotEmpty) e.designation, if (e.department.isNotEmpty) e.department]
-                          .join(' · '),
-                      style: AppTextStyles.caption.copyWith(fontSize: 11),
-                    ),
-                  ],
-                ),
+  Widget _row(Employee e) => InkWell(
+    onTap: e.isActive
+        ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: e))).then((_) => _load())
+        : null,
+    child: Opacity(
+      opacity: e.isActive ? 1 : 0.55,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+        child: Row(
+          children: [
+            EmployeeAvatar(e, size: 40),
+            12.hGap,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    [e.empCode, if (e.designation.isNotEmpty) e.designation, if (e.department.isNotEmpty) e.department].join('  |  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(fontSize: 11),
+                  ),
+                ],
               ),
-              if (e.isActive)
-                IconButton(onPressed: () => _form(e), icon: const Icon(Iconsax.edit_2, size: 18))
-              else
-                TextButton(onPressed: () => _restore(e), child: const Text('Restore')),
-            ],
-          ),
+            ),
+            if (e.isActive)
+              IconButton(onPressed: () => _form(e), icon: const Icon(Iconsax.edit_2_copy, size: 18, color: AppColors.textSecondary))
+            else
+              TextButton(onPressed: () => _restore(e), child: const Text('Restore')),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

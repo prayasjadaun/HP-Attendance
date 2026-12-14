@@ -6,12 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
 import '../models/models.dart';
-import '../providers/auth_provider.dart';
 import '../providers/dashboard_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
 import 'employee_detail_screen.dart';
 import 'employee_form_screen.dart';
@@ -31,28 +31,17 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   Future<void> _pickDate(DashboardProvider p) async {
-    final d = await showDatePicker(
-      context: context,
-      initialDate: p.date,
-      firstDate: DateTime(2024),
-      lastDate: DateTime.now(),
-    );
+    final d = await showDatePicker(context: context, initialDate: p.date, firstDate: DateTime(2024), lastDate: DateTime.now());
     if (d != null) p.load(day: d);
   }
 
   Future<void> _open(Employee e) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: e)),
-    );
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: e)));
     if (mounted) context.read<DashboardProvider>().load();
   }
 
-  Future<void> _addEmployee() async {
-    final saved = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => const EmployeeFormScreen()),
-    );
+  Future<void> _add() async {
+    final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const EmployeeFormScreen()));
     if (saved == true && mounted) context.read<DashboardProvider>().load();
   }
 
@@ -61,248 +50,206 @@ class _TodayScreenState extends State<TodayScreen> {
     final p = context.watch<DashboardProvider>();
     final data = p.data;
     final items = p.visible;
+    final isToday = DateUtils.isSameDay(p.date, DateTime.now());
 
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-emp',
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        onPressed: _addEmployee,
-        icon: const Icon(Iconsax.user_add, size: 20),
-        label: Text('Employee', style: AppTextStyles.body.copyWith(color: Colors.white, fontWeight: FontWeight.w600)),
-      ),
-      body: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: () => p.load(),
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(child: _Header(provider: p, onPickDate: () => _pickDate(p))),
-            if (data != null && (data.holiday != null || data.isWeeklyOff))
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, 0),
-                  child: _Banner(
-                    icon: data.holiday != null ? Iconsax.gift : Iconsax.coffee,
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: () => p.load(),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: PageHeader(
+              subtitle: isToday ? '${Fmt.greeting()}  |  ${Fmt.shortDay(p.date)}' : Fmt.day(p.date),
+              title: isToday ? 'Today' : 'Attendance',
+              trailing: Row(
+                children: [
+                  CircleAction(icon: Iconsax.calendar_1_copy, onTap: () => _pickDate(p)),
+                  8.hGap,
+                  CircleAction(icon: Iconsax.user_add_copy, onTap: _add, dark: true),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            sliver: SliverList.list(
+              children: [
+                _Hero(provider: p),
+                if (data != null && (data.holiday != null || data.isWeeklyOff)) ...[
+                  12.vGap,
+                  _Banner(
+                    icon: data.holiday != null ? Iconsax.gift_copy : Iconsax.coffee_copy,
                     color: data.holiday != null ? AppColors.holiday : AppColors.textSecondary,
                     text: data.holiday != null
-                        ? 'Holiday: ${data.holiday}. Anyone punched in today is counted as extra work.'
-                        : 'Weekly off today.',
+                        ? '${data.holiday} - holiday. Anyone punched in is extra work.'
+                        : 'Weekly off. Anyone punched in is extra work.',
                   ),
-                ),
-              ),
-            if (data != null) SliverToBoxAdapter(child: _Filters(provider: p)),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
-                child: TextField(
+                ],
+                AppSpacing.md.vGap,
+                TextField(
                   onChanged: p.setQuery,
                   decoration: const InputDecoration(
-                    hintText: 'Search by name, code or department',
-                    prefixIcon: Icon(Iconsax.search_normal_1, size: 20),
+                    hintText: 'Search name, code, department',
+                    prefixIcon: Icon(Iconsax.search_normal_1_copy, size: 19),
+                    contentPadding: EdgeInsets.symmetric(vertical: 13),
                   ),
+                ),
+                if (data != null) ...[12.vGap, _Filters(provider: p)],
+                AppSpacing.md.vGap,
+              ],
+            ),
+          ),
+          if (p.loading && data == null)
+            const SliverToBoxAdapter(child: LoadingBlock())
+          else if (p.error != null && data == null)
+            SliverToBoxAdapter(
+              child: EmptyState(
+                icon: Iconsax.wifi_square_copy,
+                title: 'Could not load',
+                message: p.error,
+                action: OutlinedButton(onPressed: () => p.load(), child: const Text('Retry')),
+              ),
+            )
+          else if (items.isEmpty)
+            SliverToBoxAdapter(
+              child: EmptyState(
+                icon: Iconsax.people_copy,
+                title: (data?.items.isEmpty ?? true) ? 'No employees yet' : 'Nobody here',
+                message: (data?.items.isEmpty ?? true) ? 'Add your team to start marking attendance.' : 'No employee matches this filter.',
+                action: (data?.items.isEmpty ?? true) ? ElevatedButton(onPressed: _add, child: const Text('Add employee')) : null,
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              sliver: SliverToBoxAdapter(
+                child: GroupedList(
+                  children: [
+                    for (final it in items) _EmployeeRow(item: it, isToday: data!.isToday, onTap: () => _open(it.employee)),
+                  ],
                 ),
               ),
             ),
-            if (p.loading && data == null)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (p.error != null && data == null)
-              SliverToBoxAdapter(
-                child: EmptyState(
-                  icon: Iconsax.wifi_square,
-                  title: 'Could not load',
-                  message: p.error,
-                  action: OutlinedButton(onPressed: () => p.load(), child: const Text('Retry')),
-                ),
-              )
-            else if (items.isEmpty)
-              SliverToBoxAdapter(
-                child: EmptyState(
-                  icon: Iconsax.people,
-                  title: (data?.items.isEmpty ?? true) ? 'No employees yet' : 'Nobody here',
-                  message: (data?.items.isEmpty ?? true)
-                      ? 'Add your team to start marking attendance.'
-                      : 'No employee matches this filter.',
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, 96),
-                sliver: SliverList.separated(
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => AppSpacing.sm.vGap,
-                  itemBuilder: (_, i) => _EmployeeTile(
-                    item: items[i],
-                    isToday: data!.isToday,
-                    onTap: () => _open(items[i].employee),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.provider, required this.onPickDate});
-  final DashboardProvider provider;
-  final VoidCallback onPickDate;
-
-  @override
-  Widget build(BuildContext context) {
-    final data = provider.data;
-    final stats = data?.stats ?? const {};
-    final total = stats['total'] ?? 0;
-    final present = stats['present'] ?? 0;
-    final admin = context.watch<AuthProvider>().adminName;
-    final isToday = DateUtils.isSameDay(provider.date, DateTime.now());
-
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primary, AppColors.primaryDark],
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        MediaQuery.of(context).padding.top + AppSpacing.md,
-        AppSpacing.lg,
-        AppSpacing.lg,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${Fmt.greeting()}${admin.isEmpty ? '' : ', $admin'}',
-                      style: AppTextStyles.caption.copyWith(color: Colors.white70),
-                    ),
-                    Text('Attendance', style: AppTextStyles.heading.copyWith(color: Colors.white)),
-                  ],
-                ),
-              ),
-              const _LiveClock(),
-            ],
-          ),
-          AppSpacing.md.vGap,
-          Row(
-            children: [
-              _HeaderChip(
-                icon: Iconsax.calendar_1,
-                label: isToday ? 'Today · ${Fmt.shortDay(provider.date)}' : Fmt.day(provider.date),
-                onTap: onPickDate,
-                trailing: Iconsax.arrow_down_1,
-              ),
-              AppSpacing.sm.hGap,
-              if (data != null)
-                Flexible(
-                  child: _HeaderChip(
-                    icon: Iconsax.clock,
-                    label:
-                        '${Fmt.hhmm(data.office.short(data.office.officeStart))} – ${Fmt.hhmm(data.office.short(data.office.officeEnd))}',
-                  ),
-                ),
-            ],
-          ),
-          AppSpacing.lg.vGap,
-          Row(
-            children: [
-              SizedBox(
-                width: 72,
-                height: 72,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CircularProgressIndicator(
-                      value: total == 0 ? 0 : present / total,
-                      strokeWidth: 7,
-                      strokeCap: StrokeCap.round,
-                      backgroundColor: Colors.white.withValues(alpha: 0.18),
-                      color: Colors.white,
-                    ),
-                    Center(
-                      child: Text(
-                        total == 0 ? '0%' : '${(present * 100 / total).round()}%',
-                        style: AppTextStyles.title.copyWith(color: Colors.white, fontSize: 16),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              AppSpacing.md.hGap,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$present of $total present',
-                      style: AppTextStyles.title.copyWith(color: Colors.white),
-                    ),
-                    if (data != null)
-                      Text(
-                        'Late after ${Fmt.hhmm(data.office.short(data.office.graceUntil))} · '
-                        '${stats['late'] ?? 0} late · ${stats['not_marked'] ?? 0} not marked',
-                        style: AppTextStyles.caption.copyWith(color: Colors.white70),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          SliverToBoxAdapter(child: SizedBox(height: AppBottomNav.contentInset(context))),
         ],
       ),
     );
   }
 }
 
-class _HeaderChip extends StatelessWidget {
-  const _HeaderChip({required this.icon, required this.label, this.onTap, this.trailing});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final IconData? trailing;
+/// Dark summary card: present count, live clock, status breakdown bar.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.provider});
+  final DashboardProvider provider;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: Colors.white),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w500),
+    final data = provider.data;
+    final s = data?.stats ?? const <String, int>{};
+    final total = s['total'] ?? 0;
+    final present = s['present'] ?? 0;
+    final segments = [
+      (s['on_time'] ?? 0, AppColors.onTime, 'On time'),
+      (s['late'] ?? 0, AppColors.late, 'Late'),
+      (s['half_day'] ?? 0, AppColors.halfDay, 'Half'),
+      ((s['leave'] ?? 0) + (s['absent'] ?? 0), AppColors.leave, 'Away'),
+      (s['not_marked'] ?? 0, AppColors.inkRaised, 'Pending'),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.xl)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('PRESENT', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
+                    4.vGap,
+                    RichText(
+                      text: TextSpan(
+                        children: [
+                          TextSpan(text: '$present', style: AppTextStyles.largeTitle.copyWith(color: Colors.white, fontSize: 44, height: 1)),
+                          TextSpan(text: ' / $total', style: AppTextStyles.heading.copyWith(color: AppColors.inkMuted)),
+                        ],
+                      ),
+                    ),
+                    6.vGap,
+                    Text(
+                      '${s['in_office'] ?? 0} in office  |  ${s['punched_out'] ?? 0} left',
+                      style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const _LiveClock(),
+            ],
+          ),
+          18.vGap,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              height: 8,
+              child: total == 0
+                  ? Container(color: AppColors.inkRaised)
+                  : Row(
+                      children: [
+                        for (final (count, color, _) in segments)
+                          if (count > 0)
+                            Expanded(
+                              flex: count,
+                              child: Container(margin: const EdgeInsets.only(right: 2), color: color),
+                            ),
+                      ],
+                    ),
+            ),
+          ),
+          12.vGap,
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: [
+              for (final (count, color, label) in segments)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(width: 7, height: 7, decoration: BoxDecoration(color: color == AppColors.inkRaised ? AppColors.inkMuted : color, shape: BoxShape.circle)),
+                    5.hGap,
+                    Text('$label $count', style: AppTextStyles.caption.copyWith(color: Colors.white70, fontSize: 11.5)),
+                  ],
+                ),
+            ],
+          ),
+          if (data != null) ...[
+            14.vGap,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(color: AppColors.inkRaised, borderRadius: BorderRadius.circular(AppRadius.sm)),
+              child: Row(
+                children: [
+                  const Icon(Iconsax.clock_copy, size: 15, color: AppColors.inkMuted),
+                  8.hGap,
+                  Expanded(
+                    child: Text(
+                      '${Fmt.hhmm(data.office.short(data.office.officeStart))} - ${Fmt.hhmm(data.office.short(data.office.officeEnd))}',
+                      style: AppTextStyles.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Text(
+                    'Late after ${Fmt.hhmm(data.office.short(data.office.graceUntil))}',
+                    style: AppTextStyles.caption.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600),
+                  ),
+                ],
               ),
             ),
-            if (trailing != null) ...[
-              const SizedBox(width: 4),
-              Icon(trailing, size: 12, color: Colors.white),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -316,13 +263,7 @@ class _LiveClock extends StatefulWidget {
 }
 
 class _LiveClockState extends State<_LiveClock> {
-  late final Timer _t;
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
-  }
+  late final Timer _t = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
 
   @override
   void dispose() {
@@ -333,24 +274,19 @@ class _LiveClockState extends State<_LiveClock> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Column(
-        children: [
-          Text(
-            Fmt.time(now),
-            style: AppTextStyles.body.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
-          ),
-          Text(
-            '${now.second.toString().padLeft(2, '0')}s',
-            style: AppTextStyles.caption.copyWith(color: Colors.white70, fontSize: 10),
-          ),
-        ],
-      ),
+    final h = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          '$h:${now.minute.toString().padLeft(2, '0')}',
+          style: AppTextStyles.number.copyWith(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+        ),
+        Text(
+          '${now.second.toString().padLeft(2, '0')}s  ${now.hour < 12 ? 'AM' : 'PM'}',
+          style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted, fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ],
     );
   }
 }
@@ -362,22 +298,17 @@ class _Banner extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: color, size: 20),
-          AppSpacing.sm.hGap,
-          Expanded(child: Text(text, style: AppTextStyles.caption.copyWith(color: color))),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.md)),
+    child: Row(
+      children: [
+        Icon(icon, color: color, size: 19),
+        AppSpacing.sm.hGap,
+        Expanded(child: Text(text, style: AppTextStyles.caption.copyWith(color: color, fontWeight: FontWeight.w600))),
+      ],
+    ),
+  );
 }
 
 class _Filters extends StatelessWidget {
@@ -387,40 +318,35 @@ class _Filters extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = provider.data!.stats;
-    Widget tile(EmployeeFilter f, String value, String label, Color color, IconData icon) => Padding(
-      padding: const EdgeInsets.only(right: AppSpacing.sm),
-      child: StatTile(
-        value: value,
+    Widget chip(EmployeeFilter f, int value, String label, Color color) => Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: FilterChipTile(
+        value: '$value',
         label: label,
         color: color,
-        icon: icon,
         selected: provider.filter == f,
         onTap: () => provider.setFilter(provider.filter == f ? EmployeeFilter.all : f),
       ),
     );
     return SizedBox(
-      height: 76,
+      height: 38,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, 0),
         children: [
-          tile(EmployeeFilter.all, '${s['total'] ?? 0}', 'All', AppColors.primary, Iconsax.people),
-          tile(EmployeeFilter.inOffice, '${s['in_office'] ?? 0}', 'In office', AppColors.success, Iconsax.building),
-          tile(EmployeeFilter.late, '${s['late'] ?? 0}', 'Late', AppColors.late, Iconsax.timer_1),
-          tile(EmployeeFilter.notMarked, '${s['not_marked'] ?? 0}', 'Not marked', AppColors.textSecondary,
-              Iconsax.minus_cirlce),
-          tile(EmployeeFilter.punchedOut, '${s['punched_out'] ?? 0}', 'Punched out', AppColors.primaryDark,
-              Iconsax.logout),
-          tile(EmployeeFilter.away, '${(s['leave'] ?? 0) + (s['absent'] ?? 0)}', 'Leave / Absent', AppColors.error,
-              Iconsax.airplane),
+          chip(EmployeeFilter.all, s['total'] ?? 0, 'All', AppColors.primary),
+          chip(EmployeeFilter.notMarked, s['not_marked'] ?? 0, 'Pending', AppColors.notMarked),
+          chip(EmployeeFilter.inOffice, s['in_office'] ?? 0, 'In office', AppColors.success),
+          chip(EmployeeFilter.late, s['late'] ?? 0, 'Late', AppColors.late),
+          chip(EmployeeFilter.punchedOut, s['punched_out'] ?? 0, 'Left', AppColors.primary),
+          chip(EmployeeFilter.away, (s['leave'] ?? 0) + (s['absent'] ?? 0), 'Away', AppColors.leave),
         ],
       ),
     );
   }
 }
 
-class _EmployeeTile extends StatelessWidget {
-  const _EmployeeTile({required this.item, required this.isToday, required this.onTap});
+class _EmployeeRow extends StatelessWidget {
+  const _EmployeeRow({required this.item, required this.isToday, required this.onTap});
   final DashboardItem item;
   final bool isToday;
   final VoidCallback onTap;
@@ -429,68 +355,72 @@ class _EmployeeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = item.employee;
     final a = item.attendance;
-    final String statusKey;
-    String? subtitle;
-    if (a == null) {
-      statusKey = 'not_marked';
-      subtitle = isToday ? 'Tap to punch in' : 'No record';
-    } else if (a.isPresent && a.isInOffice && isToday) {
-      statusKey = a.isLate ? 'late' : 'in_office';
-      subtitle = 'In ${Fmt.time(a.punchIn)}${a.isLate ? ' · late ${Fmt.minutes(a.lateMinutes)}' : ''}';
-    } else if (a.isPresent) {
-      statusKey = a.status;
-      subtitle = '${Fmt.time(a.punchIn)} – ${Fmt.time(a.punchOut)} · ${Fmt.minutes(a.workedMinutes)}';
-    } else {
-      statusKey = a.status;
-      subtitle = a.note.isEmpty ? null : a.note;
-    }
-    final color = StatusStyle.of(statusKey).color;
 
-    return AppCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(12),
-      child: Row(
+    String status;
+    String line;
+    Widget trailing;
+    if (a == null) {
+      status = 'not_marked';
+      line = isToday ? 'Not punched in' : 'No record';
+      trailing = isToday
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(AppRadius.pill)),
+              child: Text('Punch in', style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w800)),
+            )
+          : const StatusPill('not_marked', dense: true);
+    } else if (a.isPresent) {
+      status = a.isInOffice && isToday ? (a.isLate ? 'late' : 'in_office') : a.status;
+      line = a.isInOffice
+          ? (a.isLate ? 'Late by ${Fmt.minutes(a.lateMinutes)}' : 'On time')
+          : 'Worked ${Fmt.minutes(a.workedMinutes)}';
+      if (a.leaveCode != null) line = '$line  |  ${a.leaveCode} half day';
+      trailing = Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          EmployeeAvatar(e, ring: a == null ? null : color),
-          12.hGap,
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  e.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  [e.empCode, if (e.designation.isNotEmpty) e.designation].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption,
-                ),
-                if (subtitle != null) ...[
-                  2.vGap,
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption.copyWith(fontSize: 11, color: AppColors.textPrimary),
-                  ),
-                ],
-              ],
-            ),
+          Text(
+            a.isInOffice ? Fmt.time(a.punchIn) : Fmt.time(a.punchOut),
+            style: AppTextStyles.number.copyWith(fontSize: 14),
           ),
-          AppSpacing.sm.hGap,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              StatusPill(statusKey, labelOverride: statusKey == 'late' && a!.isInOffice && isToday ? 'Late · In' : null),
-              AppSpacing.sm.vGap,
-              const Icon(Iconsax.arrow_right_3, size: 16, color: AppColors.textSecondary),
-            ],
+          Text(
+            a.isInOffice ? 'IN' : 'OUT',
+            style: AppTextStyles.overline.copyWith(fontSize: 9.5, color: a.isInOffice ? AppColors.success : AppColors.textSecondary),
           ),
         ],
+      );
+    } else {
+      status = a.status;
+      line = a.note.isNotEmpty ? a.note : StatusStyle.of(a.status).label;
+      trailing = StatusPill(a.status, dense: true);
+    }
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            EmployeeAvatar(e, size: 42, dot: a == null ? null : StatusStyle.of(status).color),
+            14.hGap,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                  2.vGap,
+                  Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(fontSize: 11.5, color: StatusStyle.of(status).color == AppColors.notMarked ? AppColors.textSecondary : StatusStyle.of(status).color),
+                  ),
+                ],
+              ),
+            ),
+            8.hGap,
+            trailing,
+          ],
+        ),
       ),
     );
   }

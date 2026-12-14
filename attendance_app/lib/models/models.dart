@@ -62,10 +62,14 @@ class Attendance {
     this.earlyLeaveMinutes = 0,
     this.note = '',
     this.markedBy,
+    this.leaveCode,
+    this.leaveIsHalfDay = false,
   });
 
   final int id;
   final DateTime date;
+  final String? leaveCode;
+  final bool leaveIsHalfDay;
   final String status;
   final DateTime? punchIn;
   final DateTime? punchOut;
@@ -95,7 +99,11 @@ class Attendance {
     earlyLeaveMinutes: _i(j['early_leave_minutes']),
     note: j['note'] ?? '',
     markedBy: j['marked_by_name'],
+    leaveCode: j['leave_code'],
+    leaveIsHalfDay: j['leave_is_half_day'] ?? false,
   );
+
+  bool get isOnFullLeave => leaveCode != null && !leaveIsHalfDay && punchIn == null;
 }
 
 class OfficeSettings {
@@ -205,6 +213,9 @@ class ReportSummary {
   int get totalLate => _i(raw['total_late_minutes']);
   int get overtime => _i(raw['total_overtime_minutes']);
   String? get avgPunchIn => raw['avg_punch_in'];
+  double get leaveDays => (raw['leave_days'] as num?)?.toDouble() ?? 0;
+  Map<String, double> get leaveByType => ((raw['leave_by_type'] as Map?) ?? {})
+      .map((k, v) => MapEntry(k as String, (v as num).toDouble()));
 }
 
 class ReportDay {
@@ -220,40 +231,61 @@ class ReportDay {
   int get workedMinutes => _i(raw['worked_minutes']);
   int get overtimeMinutes => _i(raw['overtime_minutes']);
   String get note => raw['note'] ?? '';
+  String get weekday => raw['weekday'] ?? '';
+  String? get leaveCode => raw['leave_code'];
 }
 
 class EmployeeReportRow {
-  EmployeeReportRow({required this.employee, required this.summary});
+  EmployeeReportRow({required this.employee, required this.summary, this.days = const []});
   final Map<String, dynamic> employee;
   final ReportSummary summary;
+  final List<ReportDay> days;
 
   int get id => employee['id'];
   String get name => employee['name'] ?? '';
   String get code => employee['emp_code'] ?? '';
   String get designation => employee['designation'] ?? '';
+  String get department => employee['department'] ?? '';
 }
 
-class MonthReport {
-  MonthReport({
+double _d(dynamic v) => v == null ? 0 : (v as num).toDouble();
+
+/// Company report for any date range.
+class RangeReport {
+  RangeReport({
+    required this.from,
+    required this.to,
     required this.label,
+    required this.office,
     required this.totals,
     required this.rows,
     required this.holidays,
   });
 
+  final DateTime from;
+  final DateTime to;
   final String label;
-  final Map<String, int> totals;
+  final Map<String, String> office;
+  final Map<String, double> totals;
   final List<EmployeeReportRow> rows;
   final List<Map<String, dynamic>> holidays;
 
-  factory MonthReport.fromJson(Map<String, dynamic> j) => MonthReport(
-    label: j['month_label'],
-    totals: (j['totals'] as Map).map((k, v) => MapEntry(k as String, _i(v))),
+  int total(String k) => (totals[k] ?? 0).round();
+
+  factory RangeReport.fromJson(Map<String, dynamic> j) => RangeReport(
+    from: DateTime.parse(j['from']),
+    to: DateTime.parse(j['to']),
+    label: j['label'],
+    office: Map<String, String>.from(j['office']),
+    totals: (j['totals'] as Map).map((k, v) => MapEntry(k as String, _d(v))),
     rows: (j['employees'] as List)
         .map(
           (e) => EmployeeReportRow(
             employee: Map<String, dynamic>.from(e['employee']),
             summary: ReportSummary(Map<String, dynamic>.from(e['summary'])),
+            days: ((e['days'] as List?) ?? const [])
+                .map((d) => ReportDay(Map<String, dynamic>.from(d)))
+                .toList(),
           ),
         )
         .toList(),
@@ -261,28 +293,143 @@ class MonthReport {
   );
 }
 
-class EmployeeMonthReport {
-  EmployeeMonthReport({
+class EmployeeRangeReport {
+  EmployeeRangeReport({
+    required this.from,
+    required this.to,
     required this.label,
+    required this.office,
     required this.employee,
     required this.summary,
     required this.days,
+    required this.holidays,
   });
 
+  final DateTime from;
+  final DateTime to;
   final String label;
+  final Map<String, String> office;
   final Employee employee;
   final ReportSummary? summary;
   final List<ReportDay> days;
+  final List<Map<String, dynamic>> holidays;
 
-  factory EmployeeMonthReport.fromJson(Map<String, dynamic> j) =>
-      EmployeeMonthReport(
-        label: j['month_label'],
-        employee: Employee.fromJson(j['employee']),
-        summary: j['summary'] == null
-            ? null
-            : ReportSummary(Map<String, dynamic>.from(j['summary'])),
-        days: (j['days'] as List)
-            .map((d) => ReportDay(Map<String, dynamic>.from(d)))
-            .toList(),
-      );
+  factory EmployeeRangeReport.fromJson(Map<String, dynamic> j) => EmployeeRangeReport(
+    from: DateTime.parse(j['from']),
+    to: DateTime.parse(j['to']),
+    label: j['label'],
+    office: Map<String, String>.from(j['office']),
+    employee: Employee.fromJson(j['employee']),
+    summary: j['summary'] == null ? null : ReportSummary(Map<String, dynamic>.from(j['summary'])),
+    days: (j['days'] as List).map((d) => ReportDay(Map<String, dynamic>.from(d))).toList(),
+    holidays: List<Map<String, dynamic>>.from(j['holidays']),
+  );
+}
+
+class LeaveType {
+  LeaveType({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.quota,
+    required this.isPaid,
+    required this.isActive,
+  });
+
+  final int id;
+  final String name;
+  final String code;
+  final double? quota; // null = unlimited
+  final bool isPaid;
+  final bool isActive;
+
+  factory LeaveType.fromJson(Map<String, dynamic> j) => LeaveType(
+    id: j['id'],
+    name: j['name'],
+    code: j['code'],
+    quota: j['annual_quota'] == null ? null : double.parse(j['annual_quota'].toString()),
+    isPaid: j['is_paid'] ?? true,
+    isActive: j['is_active'] ?? true,
+  );
+}
+
+class LeaveBalance {
+  LeaveBalance(this.raw);
+  final Map<String, dynamic> raw;
+
+  int get typeId => raw['leave_type'];
+  String get code => raw['code'];
+  String get name => raw['name'];
+  bool get isPaid => raw['is_paid'] ?? true;
+  double? get quota => (raw['quota'] as num?)?.toDouble();
+  double get used => _d(raw['used']);
+  double? get remaining => (raw['remaining'] as num?)?.toDouble();
+}
+
+class Leave {
+  Leave({
+    required this.id,
+    required this.employeeId,
+    required this.employeeName,
+    required this.employeeCode,
+    required this.typeId,
+    required this.typeCode,
+    required this.typeName,
+    required this.isPaid,
+    required this.start,
+    required this.end,
+    required this.isHalfDay,
+    required this.days,
+    required this.reason,
+    required this.status,
+    required this.createdAt,
+    this.createdBy,
+  });
+
+  final int id;
+  final int employeeId;
+  final String employeeName;
+  final String employeeCode;
+  final int typeId;
+  final String typeCode;
+  final String typeName;
+  final bool isPaid;
+  final DateTime start;
+  final DateTime end;
+  final bool isHalfDay;
+  final double days;
+  final String reason;
+  final String status;
+  final DateTime createdAt;
+  final String? createdBy;
+
+  bool get isCancelled => status == 'cancelled';
+  bool get isSingleDay => start == end;
+
+  factory Leave.fromJson(Map<String, dynamic> j) => Leave(
+    id: j['id'],
+    employeeId: j['employee'],
+    employeeName: j['employee_name'] ?? '',
+    employeeCode: j['employee_code'] ?? '',
+    typeId: j['leave_type'],
+    typeCode: j['leave_type_code'] ?? '',
+    typeName: j['leave_type_name'] ?? '',
+    isPaid: j['is_paid'] ?? true,
+    start: DateTime.parse(j['start_date']),
+    end: DateTime.parse(j['end_date']),
+    isHalfDay: j['is_half_day'] ?? false,
+    days: double.parse(j['days'].toString()),
+    reason: j['reason'] ?? '',
+    status: j['status'],
+    createdAt: DateTime.parse(j['created_at']).toLocal(),
+    createdBy: j['created_by_name'],
+  );
+}
+
+class LeavePreview {
+  LeavePreview(this.raw);
+  final Map<String, dynamic> raw;
+  double get days => _d(raw['days']);
+  double? get remainingAfter => (raw['remaining_after'] as num?)?.toDouble();
+  int get dateCount => (raw['dates'] as List).length;
 }

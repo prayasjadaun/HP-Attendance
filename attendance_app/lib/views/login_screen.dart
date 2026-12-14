@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../config/api_config.dart';
 import '../core/ui.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
@@ -9,6 +10,8 @@ import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/app_logo.dart';
+import 'server_sheet.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -38,119 +41,111 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      backgroundColor: AppColors.primary,
-      body: Column(
-        children: [
-          Expanded(
-            flex: 4,
-            child: SafeArea(
-              bottom: false,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(24),
+      backgroundColor: AppColors.ink,
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(AppSpacing.lg, top + AppSpacing.xl, AppSpacing.lg, AppSpacing.xl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const AppLogo(size: 56),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: () => ServerSheet.show(context).then((_) => setState(() {})),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.inkRaised,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Iconsax.global_copy, size: 14, color: AppColors.inkMuted),
+                              const SizedBox(width: 6),
+                              Text('Server', style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted)),
+                            ],
+                          ),
+                        ),
                       ),
-                      child: const Icon(Iconsax.finger_scan, size: 44, color: Colors.white),
+                    ],
+                  ),
+                  AppSpacing.xl.vGap,
+                  Text('Mark the\nteam in.', style: AppTextStyles.largeTitle.copyWith(color: Colors.white, fontSize: 40, height: 1.05)),
+                  AppSpacing.sm.vGap,
+                  Text(
+                    'HP Presence  |  Admin console',
+                    style: AppTextStyles.body.copyWith(color: AppColors.inkMuted),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              constraints: BoxConstraints(minHeight: MediaQuery.sizeOf(context).height * 0.6),
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              decoration: const BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+              ),
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppSpacing.sm.vGap,
+                    Text('Sign in', style: AppTextStyles.heading),
+                    Text('Admin accounts only', style: AppTextStyles.caption),
+                    AppSpacing.lg.vGap,
+                    TextFormField(
+                      controller: _user,
+                      textInputAction: TextInputAction.next,
+                      autocorrect: false,
+                      decoration: const InputDecoration(hintText: 'Username', prefixIcon: Icon(Iconsax.user_copy, size: 20)),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Enter username' : null,
                     ),
-                    AppSpacing.md.vGap,
-                    Text('HP Attendance', style: AppTextStyles.heading.copyWith(color: Colors.white)),
-                    Text(
-                      'Admin attendance console',
-                      style: AppTextStyles.caption.copyWith(color: Colors.white70),
+                    12.vGap,
+                    TextFormField(
+                      controller: _pass,
+                      obscureText: _obscure,
+                      onFieldSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        hintText: 'Password',
+                        prefixIcon: const Icon(Iconsax.lock_copy, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(_obscure ? Iconsax.eye_copy : Iconsax.eye_slash_copy, size: 20),
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                        ),
+                      ),
+                      validator: (v) => v == null || v.isEmpty ? 'Enter password' : null,
+                    ),
+                    AppSpacing.lg.vGap,
+                    ElevatedButton(
+                      onPressed: _loading ? null : _submit,
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                      child: _loading
+                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('Continue'),
+                    ),
+                    AppSpacing.lg.vGap,
+                    Center(
+                      child: Text(
+                        'Connected to ${ApiConfig.baseUrl}',
+                        style: AppTextStyles.caption.copyWith(fontSize: 11),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
-          Expanded(
-            flex: 6,
-            child: Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Form(
-                  key: _form,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppSpacing.sm.vGap,
-                      Text('Welcome back 👋', style: AppTextStyles.heading),
-                      Text('Sign in with your admin account', style: AppTextStyles.caption),
-                      AppSpacing.lg.vGap,
-                      TextFormField(
-                        controller: _user,
-                        textInputAction: TextInputAction.next,
-                        autocorrect: false,
-                        decoration: const InputDecoration(
-                          hintText: 'Username',
-                          prefixIcon: Icon(Iconsax.user, size: 20),
-                        ),
-                        validator: (v) => v == null || v.trim().isEmpty ? 'Enter username' : null,
-                      ),
-                      AppSpacing.md.vGap,
-                      TextFormField(
-                        controller: _pass,
-                        obscureText: _obscure,
-                        onFieldSubmitted: (_) => _submit(),
-                        decoration: InputDecoration(
-                          hintText: 'Password',
-                          prefixIcon: const Icon(Iconsax.lock, size: 20),
-                          suffixIcon: IconButton(
-                            icon: Icon(_obscure ? Iconsax.eye : Iconsax.eye_slash, size: 20),
-                            onPressed: () => setState(() => _obscure = !_obscure),
-                          ),
-                        ),
-                        validator: (v) => v == null || v.isEmpty ? 'Enter password' : null,
-                      ),
-                      AppSpacing.xl.vGap,
-                      ElevatedButton(
-                        onPressed: _loading ? null : _submit,
-                        child: _loading
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Text('Login'),
-                      ),
-                      AppSpacing.lg.vGap,
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Iconsax.shield_tick, size: 18, color: AppColors.primary),
-                            AppSpacing.sm.hGap,
-                            Expanded(
-                              child: Text(
-                                'Only admin accounts can sign in. Employees are punched in by the admin.',
-                                style: AppTextStyles.caption,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

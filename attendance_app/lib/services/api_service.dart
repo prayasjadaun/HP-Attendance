@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,15 +17,14 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// All HTTP calls live here. Screens call these and show [ApiException.message].
+/// All HTTP calls live here. Screens show [ApiException.message] on failure.
 class ApiService {
   ApiService._() {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          if (_token != null) {
-            options.headers['Authorization'] = 'Token $_token';
-          }
+          options.baseUrl = ApiConfig.baseUrl;
+          if (_token != null) options.headers['Authorization'] = 'Token $_token';
           handler.next(options);
         },
       ),
@@ -36,31 +36,24 @@ class ApiService {
 
   final Dio _dio = Dio(
     BaseOptions(
-      baseUrl: ApiConfig.baseUrl,
-      connectTimeout: const Duration(seconds: 15),
+      connectTimeout: const Duration(seconds: 12),
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
 
   String? _token;
-
-  /// Called by the auth layer when the server rejects the token.
   void Function()? onUnauthorized;
 
   Future<bool> restoreSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString(_tokenKey);
+    await ApiConfig.load();
+    _token = (await SharedPreferences.getInstance()).getString(_tokenKey);
     return _token != null;
   }
 
   Future<void> _saveToken(String? token) async {
     _token = token;
     final prefs = await SharedPreferences.getInstance();
-    if (token == null) {
-      await prefs.remove(_tokenKey);
-    } else {
-      await prefs.setString(_tokenKey, token);
-    }
+    token == null ? await prefs.remove(_tokenKey) : await prefs.setString(_tokenKey, token);
   }
 
   Future<T> _call<T>(Future<Response> Function() request, T Function(dynamic) parse) async {
@@ -75,26 +68,26 @@ class ApiService {
   ApiException _toApiException(DioException e) {
     final res = e.response;
     if (res == null) {
-      return ApiException(
-        'Cannot reach server. Check your internet / server address.',
-      );
+      return ApiException('Cannot reach the server at ${ApiConfig.baseUrl}. Is it running?');
     }
     if (res.statusCode == 401) {
       onUnauthorized?.call();
       return ApiException('Session expired. Please log in again.', unauthorized: true);
     }
     final data = res.data;
-    if (data is Map) {
+    if (data is Map && data.isNotEmpty) {
       if (data['detail'] != null) return ApiException(data['detail'].toString());
       if (data['non_field_errors'] != null) {
         return ApiException((data['non_field_errors'] as List).join('\n'));
       }
       final first = data.entries.first;
       final msg = first.value is List ? (first.value as List).join(', ') : '${first.value}';
-      return ApiException('${first.key.replaceAll('_', ' ')}: $msg');
+      return ApiException('${first.key.toString().replaceAll('_', ' ')}: $msg');
     }
     return ApiException('Something went wrong (${res.statusCode}).');
   }
+
+  Map<String, String> _range(DateTimeRange r) => {'from': Fmt.apiDate(r.start), 'to': Fmt.apiDate(r.end)};
 
   // ---------------------------------------------------------------- auth
   Future<Map<String, dynamic>> login(String username, String password) async {
@@ -106,14 +99,13 @@ class ApiService {
     return Map<String, dynamic>.from(data['user']);
   }
 
-  Future<Map<String, dynamic>> me() =>
-      _call(() => _dio.get('/auth/me/'), (d) => Map<String, dynamic>.from(d));
+  Future<Map<String, dynamic>> me() => _call(() => _dio.get('/auth/me/'), (d) => Map<String, dynamic>.from(d));
 
   Future<void> logout() async {
     try {
       await _dio.post('/auth/logout/');
     } catch (_) {
-      // Logging out locally is enough if the server is unreachable.
+      // Local logout is enough when offline.
     }
     await _saveToken(null);
   }
@@ -131,25 +123,20 @@ class ApiService {
   );
 
   Future<Employee> saveEmployee(Map<String, dynamic> body, {int? id}) => _call(
-    () => id == null
-        ? _dio.post('/employees/', data: body)
-        : _dio.patch('/employees/$id/', data: body),
+    () => id == null ? _dio.post('/employees/', data: body) : _dio.patch('/employees/$id/', data: body),
     (d) => Employee.fromJson(d),
   );
 
-  Future<void> deactivateEmployee(int id) =>
-      _call(() => _dio.delete('/employees/$id/'), (_) {});
+  Future<void> deactivateEmployee(int id) => _call(() => _dio.delete('/employees/$id/'), (_) {});
 
   Future<Attendance?> todayAttendance(int employeeId) => _call(
     () => _dio.get('/employees/$employeeId/today/'),
     (d) => d == null || d == '' ? null : Attendance.fromJson(d),
   );
 
-  Future<Attendance> punchIn(int employeeId, {String? time, String? note}) => _call(
-    () => _dio.post('/employees/$employeeId/punch-in/', data: {
-      'time': ?time,
-      'note': ?note,
-    }),
+  /// [time] "HH:MM" for a punch at a chosen time today; null = now.
+  Future<Attendance> punchIn(int employeeId, {String? time}) => _call(
+    () => _dio.post('/employees/$employeeId/punch-in/', data: {'time': ?time}),
     (d) => Attendance.fromJson(d),
   );
 
@@ -158,8 +145,8 @@ class ApiService {
     (d) => Attendance.fromJson(d),
   );
 
-  /// status: present | leave | absent
-  Future<void> setDay(
+  /// Set a day as present (with times) or absent.
+  Future<Attendance> setDay(
     int employeeId,
     DateTime date, {
     required String status,
@@ -176,43 +163,85 @@ class ApiService {
         'note': ?note,
       },
     ),
-    (_) {},
+    (d) => Attendance.fromJson(d),
   );
 
-  Future<void> clearDay(int employeeId, DateTime date) => _call(
-    () => _dio.delete('/employees/$employeeId/attendance/${Fmt.apiDate(date)}/'),
-    (_) {},
+  Future<void> clearDay(int employeeId, DateTime date) =>
+      _call(() => _dio.delete('/employees/$employeeId/attendance/${Fmt.apiDate(date)}/'), (_) {});
+
+  Future<EmployeeRangeReport> employeeReport(int employeeId, DateTimeRange range) => _call(
+    () => _dio.get('/employees/$employeeId/report/', queryParameters: _range(range)),
+    (d) => EmployeeRangeReport.fromJson(d),
   );
 
-  Future<EmployeeMonthReport> employeeReport(int employeeId, DateTime month) => _call(
-    () => _dio.get(
-      '/employees/$employeeId/report/',
-      queryParameters: {'month': Fmt.apiMonth(month)},
-    ),
-    (d) => EmployeeMonthReport.fromJson(d),
+  Future<List<LeaveBalance>> leaveBalance(int employeeId, int year) => _call(
+    () => _dio.get('/employees/$employeeId/leave-balance/', queryParameters: {'year': year}),
+    (d) => (d['balances'] as List).map((e) => LeaveBalance(Map<String, dynamic>.from(e))).toList(),
   );
 
   // ------------------------------------------------------------- reports
-  Future<MonthReport> monthReport(DateTime month) => _call(
-    () => _dio.get('/reports/monthly/', queryParameters: {'month': Fmt.apiMonth(month)}),
-    (d) => MonthReport.fromJson(d),
+  Future<RangeReport> report(DateTimeRange range, {bool days = false}) => _call(
+    () => _dio.get('/reports/', queryParameters: {..._range(range), if (days) 'days': 'true'}),
+    (d) => RangeReport.fromJson(d),
   );
 
-  /// Downloads the Excel report to a temp file and returns it.
-  Future<File> downloadMonthExcel(DateTime month) async {
+  Future<File> downloadExcel(DateTimeRange range) async {
     final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/attendance_${Fmt.apiMonth(month)}.xlsx';
+    final path = '${dir.path}/Attendance_${Fmt.apiDate(range.start)}_${Fmt.apiDate(range.end)}.xlsx';
     try {
-      await _dio.download(
-        '/reports/monthly/export/',
-        path,
-        queryParameters: {'month': Fmt.apiMonth(month)},
-      );
+      await _dio.download('/reports/export/', path, queryParameters: _range(range));
     } on DioException catch (e) {
       throw _toApiException(e);
     }
     return File(path);
   }
+
+  // -------------------------------------------------------------- leaves
+  Future<List<LeaveType>> leaveTypes() => _call(
+    () => _dio.get('/leave-types/'),
+    (d) => (d as List).map((e) => LeaveType.fromJson(e)).toList(),
+  );
+
+  Future<void> saveLeaveType(Map<String, dynamic> body, {int? id}) => _call(
+    () => id == null ? _dio.post('/leave-types/', data: body) : _dio.patch('/leave-types/$id/', data: body),
+    (_) {},
+  );
+
+  Future<void> deleteLeaveType(int id) => _call(() => _dio.delete('/leave-types/$id/'), (_) {});
+
+  Future<List<Leave>> leaves({int? employeeId, int? year, String? status, DateTimeRange? range}) => _call(
+    () => _dio.get(
+      '/leaves/',
+      queryParameters: {
+        'employee': ?employeeId,
+        'year': ?year,
+        'status': ?status,
+        if (range != null) ..._range(range),
+      },
+    ),
+    (d) => (d as List).map((e) => Leave.fromJson(e)).toList(),
+  );
+
+  Map<String, dynamic> _leaveBody(int employeeId, int typeId, DateTime start, DateTime end, bool half, String reason) => {
+    'employee': employeeId,
+    'leave_type': typeId,
+    'start_date': Fmt.apiDate(start),
+    'end_date': Fmt.apiDate(end),
+    'is_half_day': half,
+    'reason': reason,
+  };
+
+  Future<LeavePreview> previewLeave(int employeeId, int typeId, DateTime start, DateTime end, bool half) => _call(
+    () => _dio.post('/leaves/preview/', data: _leaveBody(employeeId, typeId, start, end, half, '')),
+    (d) => LeavePreview(Map<String, dynamic>.from(d)),
+  );
+
+  Future<Leave> applyLeave(int employeeId, int typeId, DateTime start, DateTime end, bool half, String reason) => _call(
+    () => _dio.post('/leaves/', data: _leaveBody(employeeId, typeId, start, end, half, reason)),
+    (d) => Leave.fromJson(d),
+  );
+
+  Future<Leave> cancelLeave(int id) => _call(() => _dio.post('/leaves/$id/cancel/'), (d) => Leave.fromJson(d));
 
   // ------------------------------------------------- holidays + settings
   Future<List<Holiday>> holidays(int year) => _call(
@@ -220,16 +249,12 @@ class ApiService {
     (d) => (d as List).map((e) => Holiday.fromJson(e)).toList(),
   );
 
-  Future<void> addHoliday(DateTime date, String name) => _call(
-    () => _dio.post('/holidays/', data: {'date': Fmt.apiDate(date), 'name': name}),
-    (_) {},
-  );
+  Future<void> addHoliday(DateTime date, String name) =>
+      _call(() => _dio.post('/holidays/', data: {'date': Fmt.apiDate(date), 'name': name}), (_) {});
 
-  Future<void> deleteHoliday(int id) =>
-      _call(() => _dio.delete('/holidays/$id/'), (_) {});
+  Future<void> deleteHoliday(int id) => _call(() => _dio.delete('/holidays/$id/'), (_) {});
 
-  Future<OfficeSettings> settings() =>
-      _call(() => _dio.get('/settings/'), (d) => OfficeSettings.fromJson(d));
+  Future<OfficeSettings> settings() => _call(() => _dio.get('/settings/'), (d) => OfficeSettings.fromJson(d));
 
   Future<OfficeSettings> saveSettings(Map<String, dynamic> body) =>
       _call(() => _dio.put('/settings/', data: body), (d) => OfficeSettings.fromJson(d));

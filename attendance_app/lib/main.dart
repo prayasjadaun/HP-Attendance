@@ -5,9 +5,9 @@ import 'package:provider/provider.dart';
 
 import 'providers/auth_provider.dart';
 import 'providers/dashboard_provider.dart';
-import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'views/login_screen.dart';
+import 'widgets/app_logo.dart';
 import 'views/shell_screen.dart';
 
 Future<void> main() async {
@@ -32,13 +32,14 @@ class AttendanceApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AuthProvider>().state;
     return MaterialApp(
-      title: 'HP Attendance',
+      title: 'HP Presence',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: switch (state) {
+        // Matches the iOS launch screen: logo on white.
         AuthState.unknown => const Scaffold(
-          backgroundColor: AppColors.primary,
-          body: Center(child: CircularProgressIndicator(color: Colors.white)),
+          backgroundColor: Colors.white,
+          body: Center(child: AppLogo(size: 140)),
         ),
         AuthState.loggedOut => const LoginScreen(),
         AuthState.loggedIn => const ShellScreen(),

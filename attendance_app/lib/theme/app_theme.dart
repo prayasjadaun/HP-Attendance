@@ -41,8 +41,8 @@ class AppTheme {
         titleTextStyle: AppTextStyles.title,
       ),
       actionIconTheme: ActionIconThemeData(
-        backButtonIconBuilder: (_) => const Icon(Iconsax.arrow_left_2),
-        closeButtonIconBuilder: (_) => const Icon(Iconsax.close_circle),
+        backButtonIconBuilder: (_) => const Icon(Iconsax.arrow_left_2_copy),
+        closeButtonIconBuilder: (_) => const Icon(Iconsax.close_circle_copy),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(

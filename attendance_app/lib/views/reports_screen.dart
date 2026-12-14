@@ -1,19 +1,25 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/formatters.dart';
+import '../core/periods.dart';
 import '../core/ui.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/pdf_report_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/period_picker.dart';
 import 'employee_detail_screen.dart';
+import 'pdf_preview_screen.dart';
 
-enum _Sort { name, late, absent, hours, percent }
+enum _Sort { name, late, absent, leave, hours, percent }
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -24,10 +30,11 @@ class ReportsScreen extends StatefulWidget {
 
 class _ReportsScreenState extends State<ReportsScreen> {
   final _api = ApiService.instance;
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  MonthReport? _report;
+  Period _period = Period.thisMonth;
+  DateTimeRange _range = Period.thisMonth.range!;
+  RangeReport? _report;
   bool _loading = true;
-  bool _exporting = false;
+  bool _exportingExcel = false;
   String? _error;
   _Sort _sort = _Sort.name;
 
@@ -43,22 +50,54 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _error = null;
     });
     try {
-      _report = await _api.monthReport(_month);
+      _report = await _api.report(_range);
     } on ApiException catch (e) {
       _error = e.message;
     }
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _export() async {
-    setState(() => _exporting = true);
+  Future<void> _pdf() async {
+    final detailed = await showCupertinoModalPopup<bool>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text('PDF report  |  ${Fmt.range(_range)}'),
+        message: const Text('Summary has totals, late arrivals, leaves and holidays.'),
+        actions: [
+          CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('Summary only')),
+          CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, true), child: const Text('Summary + page per employee')),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDestructiveAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+    if (detailed == null || !mounted) return;
+    final range = _range;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PdfPreviewScreen(
+          title: 'Attendance report',
+          fileName: PdfReportService.fileName(detailed ? 'Attendance_Detailed' : 'Attendance_Summary', Fmt.range(range)),
+          build: () async => PdfReportService.company(await _api.report(range, days: true), includeEmployeePages: detailed),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _excel() async {
+    setState(() => _exportingExcel = true);
+    final box = context.findRenderObject() as RenderBox?;
     try {
-      final file = await _api.downloadMonthExcel(_month);
+      final file = await _api.downloadExcel(_range);
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          subject: 'Attendance report ${Fmt.month(_month)}',
-          text: 'Attendance report - ${Fmt.month(_month)}',
+          subject: 'Attendance ${Fmt.range(_range)}',
+          sharePositionOrigin: box == null ? null : Rect.fromLTWH(0, 0, box.size.width, 100),
         ),
       );
     } on ApiException catch (e) {
@@ -66,170 +105,187 @@ class _ReportsScreenState extends State<ReportsScreen> {
     } catch (e) {
       if (mounted) context.showSnack('Could not export: $e', isError: true);
     }
-    if (mounted) setState(() => _exporting = false);
+    if (mounted) setState(() => _exportingExcel = false);
   }
 
   List<EmployeeReportRow> get _rows {
     final rows = [...?_report?.rows];
+    int Function(EmployeeReportRow, EmployeeReportRow) by(num Function(ReportSummary) f) =>
+        (a, b) => f(b.summary).compareTo(f(a.summary));
     switch (_sort) {
       case _Sort.name:
         rows.sort((a, b) => a.name.compareTo(b.name));
       case _Sort.late:
-        rows.sort((a, b) => b.summary.late.compareTo(a.summary.late));
+        rows.sort(by((s) => s.late));
       case _Sort.absent:
-        rows.sort((a, b) => b.summary.absent.compareTo(a.summary.absent));
+        rows.sort(by((s) => s.absent));
+      case _Sort.leave:
+        rows.sort(by((s) => s.leaveDays));
       case _Sort.hours:
-        rows.sort((a, b) => b.summary.totalWorked.compareTo(a.summary.totalWorked));
+        rows.sort(by((s) => s.totalWorked));
       case _Sort.percent:
-        rows.sort((a, b) => b.summary.attendancePercent.compareTo(a.summary.attendancePercent));
+        rows.sort(by((s) => s.attendancePercent));
     }
     return rows;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Reports'),
-        actions: [
-          IconButton(
-            tooltip: 'Export Excel',
-            onPressed: _exporting || _report == null ? null : _export,
-            icon: _exporting
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Iconsax.document_download),
+    final r = _report;
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        children: [
+          PageHeader(subtitle: 'Any period', title: 'Reports'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PeriodPicker(
+                  period: _period,
+                  range: _range,
+                  periods: const [
+                    Period.thisMonth,
+                    Period.lastMonth,
+                    Period.today,
+                    Period.thisWeek,
+                    Period.last3Months,
+                    Period.thisYear,
+                    Period.custom,
+                  ],
+                  onChanged: (p, range) {
+                    setState(() {
+                      _period = p;
+                      _range = range;
+                    });
+                    _load();
+                  },
+                ),
+                AppSpacing.md.vGap,
+                if (_loading && r == null)
+                  const LoadingBlock()
+                else if (_error != null && r == null)
+                  EmptyState(
+                    icon: Iconsax.wifi_square_copy,
+                    title: 'Could not load report',
+                    message: _error,
+                    action: OutlinedButton(onPressed: _load, child: const Text('Retry')),
+                  )
+                else if (r != null)
+                  AnimatedOpacity(
+                    opacity: _loading ? 0.45 : 1,
+                    duration: const Duration(milliseconds: 180),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _overview(r),
+                        12.vGap,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _exportTile(Iconsax.document_text_copy, 'PDF', 'Preview & share', AppColors.error, _pdf, false),
+                            ),
+                            8.hGap,
+                            Expanded(
+                              child: _exportTile(
+                                Iconsax.document_download_copy,
+                                'Excel',
+                                '4 sheets',
+                                AppColors.success,
+                                _excel,
+                                _exportingExcel,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SectionLabel('Employees  |  ${r.rows.length}'),
+                        _sortChips(),
+                        10.vGap,
+                        if (r.rows.isEmpty)
+                          const EmptyState(icon: Iconsax.people_copy, title: 'No employees in this period')
+                        else
+                          GroupedList(
+                            indent: 0,
+                            children: [
+                              for (final row in _rows)
+                                _EmployeeReportRow(
+                                  row: row,
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => EmployeeDetailScreen(
+                                        employee: Employee(id: row.id, empCode: row.code, name: row.name, designation: row.designation),
+                                        initialTab: DetailTab.history,
+                                        initialPeriod: _period,
+                                        initialRange: _range,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                SizedBox(height: AppBottomNav.contentInset(context)),
+              ],
+            ),
           ),
         ],
-      ),
-      body: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          children: [
-            MonthSwitcher(
-              month: _month,
-              onChanged: (m) {
-                setState(() => _month = m);
-                _load();
-              },
-            ),
-            AppSpacing.md.vGap,
-            if (_loading && _report == null)
-              const Padding(
-                padding: EdgeInsets.all(AppSpacing.xxl),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_error != null && _report == null)
-              EmptyState(
-                icon: Iconsax.wifi_square,
-                title: 'Could not load report',
-                message: _error,
-                action: OutlinedButton(onPressed: _load, child: const Text('Retry')),
-              )
-            else if (_report != null)
-              AnimatedOpacity(
-                opacity: _loading ? 0.5 : 1,
-                duration: const Duration(milliseconds: 200),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _totals(_report!),
-                    AppSpacing.md.vGap,
-                    _exportCard(),
-                    AppSpacing.lg.vGap,
-                    SectionTitle('Employees (${_report!.rows.length})'),
-                    _sortChips(),
-                    AppSpacing.sm.vGap,
-                    if (_report!.rows.isEmpty)
-                      const EmptyState(icon: Iconsax.people, title: 'No employees in this month'),
-                    for (final r in _rows) ...[
-                      _EmployeeReportCard(
-                        row: r,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => EmployeeDetailScreen(
-                              employee: Employee(
-                                id: r.id,
-                                empCode: r.code,
-                                name: r.name,
-                                designation: r.designation,
-                              ),
-                              initialMonth: _month,
-                            ),
-                          ),
-                        ),
-                      ),
-                      AppSpacing.sm.vGap,
-                    ],
-                  ],
-                ),
-              ),
-            AppSpacing.xl.vGap,
-          ],
-        ),
       ),
     );
   }
 
-  Widget _totals(MonthReport r) {
-    final t = r.totals;
+  Widget _overview(RangeReport r) {
     final tiles = [
-      ('${t['present'] ?? 0}', 'Present days', AppColors.success, Iconsax.tick_circle),
-      ('${t['on_time'] ?? 0}', 'On time', AppColors.onTime, Iconsax.like_1),
-      ('${t['late'] ?? 0}', 'Late', AppColors.late, Iconsax.timer_1),
-      ('${t['absent'] ?? 0}', 'Absent', AppColors.absent, Iconsax.close_circle),
-      ('${t['leave'] ?? 0}', 'Leave', AppColors.leave, Iconsax.airplane),
-      ('${r.holidays.length}', 'Holidays', AppColors.holiday, Iconsax.gift),
+      ('${r.total('on_time')}', 'On time', AppColors.onTime),
+      ('${r.total('late')}', 'Late', AppColors.late),
+      ('${r.total('half_day')}', 'Half day', AppColors.halfDay),
+      ('${r.total('absent')}', 'Absent', AppColors.absent),
+      (Fmt.days(r.totals['leave_days'] ?? 0), 'Leave days', AppColors.leave),
+      ('${r.holidays.length}', 'Holidays', AppColors.holiday),
     ];
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.primary, AppColors.primaryDark]),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.xl)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Company overview', style: AppTextStyles.caption.copyWith(color: Colors.white70)),
+          Text('TOTAL WORKED', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
+          Text(Fmt.minutes(r.total('total_worked_minutes')), style: AppTextStyles.largeTitle.copyWith(color: Colors.white, fontSize: 34)),
           Text(
-            '${Fmt.minutes(t['total_worked_minutes'] ?? 0)} worked',
-            style: AppTextStyles.heading.copyWith(color: Colors.white),
+            '${r.total('employees')} employees  |  ${r.total('present')} present days  |  ${Fmt.minutes(r.total('total_late_minutes'))} late  |  ${Fmt.minutes(r.total('total_overtime_minutes'))} OT',
+            style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted),
           ),
-          Text(
-            '${t['employees'] ?? 0} employees · ${Fmt.minutes(t['total_late_minutes'] ?? 0)} late · '
-            '${Fmt.minutes(t['total_overtime_minutes'] ?? 0)} overtime',
-            style: AppTextStyles.caption.copyWith(color: Colors.white70),
-          ),
-          AppSpacing.md.vGap,
+          16.vGap,
           GridView.count(
+            padding: EdgeInsets.zero,
             crossAxisCount: 3,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
-            childAspectRatio: 1.6,
+            childAspectRatio: 1.7,
             children: [
-              for (final (v, l, _, icon) in tiles)
+              for (final (v, l, c) in tiles)
                 Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                  ),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: AppColors.inkRaised, borderRadius: BorderRadius.circular(AppRadius.md)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Icon(icon, size: 14, color: Colors.white),
-                          const SizedBox(width: 4),
-                          Text(v, style: AppTextStyles.title.copyWith(color: Colors.white, height: 1.1)),
-                        ],
+                      Container(
+                        width: 14,
+                        height: 3,
+                        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
                       ),
-                      Text(l, style: AppTextStyles.caption.copyWith(color: Colors.white70, fontSize: 10.5)),
+                      Text(v, style: AppTextStyles.title.copyWith(color: Colors.white, height: 1)),
+                      Text(l, style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted, fontSize: 10.5)),
                     ],
                   ),
                 ),
@@ -240,69 +296,71 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Widget _exportCard() {
-    return AppCard(
-      onTap: _exporting ? null : _export,
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: const Icon(Iconsax.document_text, color: AppColors.success),
+  Widget _exportTile(IconData icon, String title, String sub, Color color, VoidCallback onTap, bool busy) => AppCard(
+    onTap: busy ? null : onTap,
+    padding: const EdgeInsets.all(12),
+    child: Row(
+      children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+          child: busy
+              ? Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: color),
+                )
+              : Icon(icon, color: color, size: 19),
+        ),
+        10.hGap,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w800)),
+              Text(sub, style: AppTextStyles.caption.copyWith(fontSize: 11)),
+            ],
           ),
-          12.hGap,
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Download Excel report', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
-                Text(
-                  'Summary · Daily register · Late arrivals · Holidays',
-                  style: AppTextStyles.caption.copyWith(fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          _exporting
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Iconsax.export_1, size: 20, color: AppColors.primary),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 
   Widget _sortChips() {
     const labels = {
-      _Sort.name: 'Name',
+      _Sort.name: 'A-Z',
       _Sort.late: 'Most late',
       _Sort.absent: 'Most absent',
+      _Sort.leave: 'Most leave',
       _Sort.hours: 'Most hours',
-      _Sort.percent: 'Attendance %',
+      _Sort.percent: 'Best %',
     };
     return SizedBox(
-      height: 36,
+      height: 34,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
           for (final e in labels.entries)
             Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                label: Text(e.value),
-                selected: _sort == e.key,
-                showCheckmark: false,
-                labelStyle: AppTextStyles.caption.copyWith(
-                  color: _sort == e.key ? Colors.white : AppColors.textPrimary,
-                  fontWeight: FontWeight.w500,
+              child: GestureDetector(
+                onTap: () => setState(() => _sort = e.key),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _sort == e.key ? AppColors.primary : AppColors.surface,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    border: Border.all(color: _sort == e.key ? AppColors.primary : AppColors.border),
+                  ),
+                  child: Text(
+                    e.value,
+                    style: AppTextStyles.caption.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: _sort == e.key ? Colors.white : AppColors.textPrimary,
+                    ),
+                  ),
                 ),
-                selectedColor: AppColors.primary,
-                backgroundColor: AppColors.surface,
-                side: BorderSide(color: _sort == e.key ? AppColors.primary : AppColors.border),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                onSelected: (_) => setState(() => _sort = e.key),
               ),
             ),
         ],
@@ -311,8 +369,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 }
 
-class _EmployeeReportCard extends StatelessWidget {
-  const _EmployeeReportCard({required this.row, required this.onTap});
+class _EmployeeReportRow extends StatelessWidget {
+  const _EmployeeReportRow({required this.row, required this.onTap});
   final EmployeeReportRow row;
   final VoidCallback onTap;
 
@@ -324,72 +382,79 @@ class _EmployeeReportCard extends StatelessWidget {
     Widget stat(String v, String l, Color c) => Expanded(
       child: Column(
         children: [
-          Text(v, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, color: c)),
-          Text(l, style: AppTextStyles.caption.copyWith(fontSize: 10)),
+          Text(
+            v,
+            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w800, color: c, fontSize: 13),
+          ),
+          Text(l, style: AppTextStyles.caption.copyWith(fontSize: 9.5)),
         ],
       ),
     );
-    return AppCard(
+    return InkWell(
       onTap: onTap,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              EmployeeAvatar(
-                Employee(id: row.id, empCode: row.code, name: row.name),
-                size: 40,
-              ),
-              12.hGap,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(row.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
-                    Text(
-                      '${row.code} · ${Fmt.minutes(s.totalWorked)} worked · avg in ${Fmt.hhmm(s.avgPunchIn)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption.copyWith(fontSize: 11),
-                    ),
-                  ],
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                EmployeeAvatar(Employee(id: row.id, empCode: row.code, name: row.name), size: 40),
+                12.hGap,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(row.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                      Text(
+                        '${Fmt.minutes(s.totalWorked)} worked  |  avg in ${Fmt.hhmm(s.avgPunchIn)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption.copyWith(fontSize: 11),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: pctColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CircularProgressIndicator(
+                        value: (pct / 100).clamp(0, 1),
+                        strokeWidth: 4,
+                        strokeCap: StrokeCap.round,
+                        backgroundColor: AppColors.background,
+                        color: pctColor,
+                      ),
+                      Center(
+                        child: Text(
+                          pct.toStringAsFixed(0),
+                          style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w800, color: pctColor),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Text(
-                  '${pct.toStringAsFixed(0)}%',
-                  style: AppTextStyles.caption.copyWith(color: pctColor, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-          AppSpacing.sm.vGap,
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: (pct / 100).clamp(0, 1),
-              minHeight: 5,
-              backgroundColor: AppColors.background,
-              color: pctColor,
+              ],
             ),
-          ),
-          AppSpacing.sm.vGap,
-          Row(
-            children: [
-              stat('${s.onTime}', 'On time', AppColors.onTime),
-              stat('${s.late}', 'Late', AppColors.late),
-              stat('${s.halfDay}', 'Half', AppColors.halfDay),
-              stat('${s.absent}', 'Absent', AppColors.absent),
-              stat('${s.leave}', 'Leave', AppColors.leave),
-              stat(Fmt.minutes(s.overtime), 'OT', AppColors.primary),
-            ],
-          ),
-        ],
+            12.vGap,
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(AppRadius.sm)),
+              child: Row(
+                children: [
+                  stat('${s.onTime}', 'On time', AppColors.onTime),
+                  stat('${s.late}', 'Late', AppColors.late),
+                  stat('${s.halfDay}', 'Half', AppColors.halfDay),
+                  stat('${s.absent}', 'Absent', AppColors.absent),
+                  stat(Fmt.days(s.leaveDays), 'Leave', AppColors.leave),
+                  stat(Fmt.minutes(s.overtime), 'OT', AppColors.primary),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

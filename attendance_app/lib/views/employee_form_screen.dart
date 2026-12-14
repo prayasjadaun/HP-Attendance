@@ -6,6 +6,7 @@ import '../core/ui.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../theme/app_spacing.dart';
+import '../theme/app_text_styles.dart';
 
 /// Add / edit an employee. Pops `true` when saved.
 class EmployeeFormScreen extends StatefulWidget {
@@ -77,12 +78,12 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            _field(_name, 'Full name', Iconsax.user, required: true),
-            _field(_code, 'Employee code', Iconsax.personalcard, required: true),
-            _field(_designation, 'Designation', Iconsax.briefcase),
-            _field(_department, 'Department', Iconsax.building),
-            _field(_phone, 'Phone', Iconsax.call, type: TextInputType.phone),
-            _field(_email, 'Email', Iconsax.sms, type: TextInputType.emailAddress),
+            _field(_name, 'Full name', Iconsax.user_copy, required: true),
+            _field(_code, 'Employee code', Iconsax.personalcard_copy, required: true),
+            _field(_designation, 'Designation', Iconsax.briefcase_copy),
+            _field(_department, 'Department', Iconsax.building_copy),
+            _field(_phone, 'Phone', Iconsax.call_copy, type: TextInputType.phone),
+            _field(_email, 'Email', Iconsax.sms_copy, type: TextInputType.emailAddress),
             InkWell(
               onTap: () async {
                 final d = await showDatePicker(
@@ -96,15 +97,15 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               child: InputDecorator(
                 decoration: const InputDecoration(
                   labelText: 'Joining date',
-                  prefixIcon: Icon(Iconsax.calendar_1, size: 20),
+                  prefixIcon: Icon(Iconsax.calendar_1_copy, size: 20),
                 ),
                 child: Text(_joining == null ? 'Not set' : Fmt.day(_joining!)),
               ),
             ),
             AppSpacing.xs.vGap,
-            const Text(
-              '  Days before the joining date are not counted as absent.',
-              style: TextStyle(fontSize: 11, color: Colors.grey),
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text('Days before this are not counted as absent. Blank = from today.', style: AppTextStyles.caption.copyWith(fontSize: 11)),
             ),
             AppSpacing.xl.vGap,
             ElevatedButton(

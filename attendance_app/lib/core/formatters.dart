@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show DateTimeRange, DateUtils, TimeOfDay;
 import 'package:intl/intl.dart';
 
 class Fmt {
@@ -38,6 +39,34 @@ class Fmt {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$h:$m:$s';
+  }
+
+  static String hm24(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  static String tod24(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  static String todLabel(TimeOfDay t) => _time.format(DateTime(2000, 1, 1, t.hour, t.minute));
+
+  /// 1.5 -> "1.5", 2.0 -> "2"
+  static String days(double d) => d == d.roundToDouble() ? d.toInt().toString() : d.toString();
+
+  static String range(DateTimeRange r) {
+    final s = r.start, e = r.end;
+    if (DateUtils.isSameDay(s, e)) return DateFormat('dd MMM yyyy').format(s);
+    final isMonth = s.day == 1 && DateUtils.isSameDay(e, DateTime(s.year, s.month + 1, 0));
+    if (isMonth) return _month.format(s);
+    if (s.year == e.year) return '${DateFormat('dd MMM').format(s)} - ${DateFormat('dd MMM yyyy').format(e)}';
+    return '${DateFormat('dd MMM yy').format(s)} - ${DateFormat('dd MMM yy').format(e)}';
+  }
+
+  static String leaveDates(DateTime s, DateTime e) {
+    if (DateUtils.isSameDay(s, e)) return DateFormat('EEE, dd MMM').format(s);
+    if (s.month == e.month && s.year == e.year) {
+      return '${DateFormat('dd').format(s)} - ${DateFormat('dd MMM').format(e)}';
+    }
+    return '${DateFormat('dd MMM').format(s)} - ${DateFormat('dd MMM').format(e)}';
   }
 
   static String greeting() {

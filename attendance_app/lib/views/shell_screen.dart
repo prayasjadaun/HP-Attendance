@@ -1,82 +1,90 @@
+import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 import '../core/haptics.dart';
+import '../core/native_glass.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_text_styles.dart';
-import 'holidays_screen.dart';
+import '../widgets/app_bottom_nav.dart';
+import 'leaves_screen.dart';
 import 'reports_screen.dart';
 import 'settings_screen.dart';
 import 'today_screen.dart';
 
+/// Tabs host. Same nav as Housy Inspect: iOS 26+ gets the system's
+/// Liquid Glass tab bar, older iOS the floating frosted-glass pill.
 class ShellScreen extends StatefulWidget {
-  const ShellScreen({super.key});
+  const ShellScreen({super.key, this.initialIndex = 0});
+  final int initialIndex;
 
   @override
   State<ShellScreen> createState() => _ShellScreenState();
 }
 
 class _ShellScreenState extends State<ShellScreen> {
-  int _index = 0;
+  late int _index = widget.initialIndex;
 
-  static const _pages = [TodayScreen(), ReportsScreen(), HolidaysScreen(), SettingsScreen()];
+  static const _items = [
+    AppBottomNavItem(icon: Iconsax.finger_scan_copy, selectedIcon: Iconsax.finger_scan, label: 'Attendance', nativeIconAsset: 'assets/nav/attendance.png'),
+    AppBottomNavItem(icon: Iconsax.airplane_copy, selectedIcon: Iconsax.airplane, label: 'Leaves', nativeIconAsset: 'assets/nav/leaves.png'),
+    AppBottomNavItem(icon: Iconsax.chart_2_copy, selectedIcon: Iconsax.chart_2, label: 'Reports', nativeIconAsset: 'assets/nav/reports.png'),
+    AppBottomNavItem(icon: Iconsax.setting_2_copy, selectedIcon: Iconsax.setting_2, label: 'Settings', nativeIconAsset: 'assets/nav/settings.png'),
+  ];
+
+  static final _nativeDestinations = [
+    for (final item in _items) AdaptiveNavigationDestination(icon: AssetImage(item.nativeIconAsset), label: item.label),
+  ];
+
+  static const _pages = [TodayScreen(), LeavesScreen(), ReportsScreen(), SettingsScreen()];
+
+  /// Height of the native tab bar above the home indicator.
+  static const double _nativeTabBarHeight = 50;
+
+  /// The native tab bar floats over the body without touching its insets, so
+  /// report its height as bottom padding (like `extendBody` does for the pill).
+  Widget _withNativeTabBarInset(BuildContext context, Widget body) {
+    final media = MediaQuery.of(context);
+    final bottom = media.viewPadding.bottom + _nativeTabBarHeight;
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding.copyWith(bottom: bottom),
+        viewPadding: media.viewPadding.copyWith(bottom: bottom),
+      ),
+      child: body,
+    );
+  }
+
+  void _select(int i) => setState(() => _index = i);
 
   @override
   Widget build(BuildContext context) {
+    // Each tab gets its own Scaffold: Material ancestor for text fields and a
+    // home for snackbars (the native AdaptiveScaffold isn't a Material one).
+    final body = IndexedStack(
+      index: _index,
+      children: [for (final p in _pages) Scaffold(backgroundColor: AppColors.background, body: p)],
+    );
+
+    if (useNativeGlass) {
+      return AdaptiveScaffold(
+        minimizeBehavior: TabBarMinimizeBehavior.never,
+        body: _withNativeTabBarInset(context, body),
+        bottomNavigationBar: AdaptiveBottomNavigationBar(
+          useNativeBottomBar: true,
+          items: _nativeDestinations,
+          selectedIndex: _index,
+          selectedItemColor: AppColors.primary,
+          onTap: (i) {
+            AppHaptics.selection();
+            _select(i);
+          },
+        ),
+      );
+    }
     return Scaffold(
-      body: IndexedStack(index: _index, children: _pages),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, -4)),
-          ],
-        ),
-        child: NavigationBarTheme(
-          data: NavigationBarThemeData(
-            labelTextStyle: WidgetStateProperty.resolveWith(
-              (s) => AppTextStyles.caption.copyWith(
-                fontSize: 11,
-                fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w400,
-                color: s.contains(WidgetState.selected) ? AppColors.primary : AppColors.textSecondary,
-              ),
-            ),
-          ),
-          child: NavigationBar(
-            backgroundColor: AppColors.surface,
-            surfaceTintColor: Colors.transparent,
-            indicatorColor: AppColors.primary.withValues(alpha: 0.12),
-            height: 68,
-            selectedIndex: _index,
-            onDestinationSelected: (i) {
-              AppHaptics.selection();
-              setState(() => _index = i);
-            },
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Iconsax.finger_scan),
-                selectedIcon: Icon(Iconsax.finger_scan, color: AppColors.primary),
-                label: 'Attendance',
-              ),
-              NavigationDestination(
-                icon: Icon(Iconsax.chart_2),
-                selectedIcon: Icon(Iconsax.chart_2, color: AppColors.primary),
-                label: 'Reports',
-              ),
-              NavigationDestination(
-                icon: Icon(Iconsax.calendar_1),
-                selectedIcon: Icon(Iconsax.calendar_1, color: AppColors.primary),
-                label: 'Holidays',
-              ),
-              NavigationDestination(
-                icon: Icon(Iconsax.setting_2),
-                selectedIcon: Icon(Iconsax.setting_2, color: AppColors.primary),
-                label: 'Settings',
-              ),
-            ],
-          ),
-        ),
-      ),
+      extendBody: true,
+      body: body,
+      bottomNavigationBar: AppBottomNav(items: _items, selectedIndex: _index, onTap: _select),
     );
   }
 }
