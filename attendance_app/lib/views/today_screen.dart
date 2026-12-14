@@ -16,6 +16,7 @@ import '../widgets/common.dart';
 import '../widgets/day_edit_sheet.dart';
 import 'employee_detail_screen.dart';
 import 'employee_form_screen.dart';
+import 'mark_attendance_screen.dart';
 import '../widgets/pickers.dart';
 import '../widgets/refresh_indicator_wrapper.dart';
 
@@ -61,6 +62,15 @@ class _TodayScreenState extends State<TodayScreen> {
     if (mounted) p.load();
   }
 
+  /// Bulk / back-dated attendance: date + employees + time in one screen.
+  Future<void> _markPast(DashboardProvider p) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => MarkAttendanceScreen(initialDate: p.date)),
+    );
+    if (saved == true && mounted) p.load(day: p.date);
+  }
+
   Future<void> _add() async {
     final saved = await Navigator.push<bool>(
       context,
@@ -92,6 +102,11 @@ class _TodayScreenState extends State<TodayScreen> {
                   CircleAction(
                     icon: Iconsax.calendar_1_copy,
                     onTap: () => _pickDate(p),
+                  ),
+                  8.hGap,
+                  CircleAction(
+                    icon: Iconsax.calendar_edit_copy,
+                    onTap: () => _markPast(p),
                   ),
                   8.hGap,
                   CircleAction(
