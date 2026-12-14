@@ -13,6 +13,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/home_app_bar.dart';
 import '../widgets/day_edit_sheet.dart';
 import 'employee_detail_screen.dart';
 import 'employee_form_screen.dart';
@@ -66,7 +67,9 @@ class _TodayScreenState extends State<TodayScreen> {
   Future<void> _markPast(DashboardProvider p) async {
     final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => MarkAttendanceScreen(initialDate: p.date)),
+      MaterialPageRoute(
+        builder: (_) => MarkAttendanceScreen(initialDate: p.date),
+      ),
     );
     if (saved == true && mounted) p.load(day: p.date);
   }
@@ -87,35 +90,48 @@ class _TodayScreenState extends State<TodayScreen> {
     final isToday = DateUtils.isSameDay(p.date, DateTime.now());
 
     return RefreshIndicatorWrapper(
+      extraOffset: HomeAppBar.barHeight,
       onRefresh: () => p.load(),
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          HomeAppBar(
+            scrolledSubtitle: isToday
+                ? 'Today  |  ${Fmt.shortDay(p.date)}'
+                : Fmt.day(p.date),
+            actions: [
+              CircleAction(
+                icon: Iconsax.calendar_1_copy,
+                onTap: () => _pickDate(p),
+              ),
+              CircleAction(
+                icon: Iconsax.calendar_edit_copy,
+                onTap: () => _markPast(p),
+              ),
+              CircleAction(
+                icon: Iconsax.user_add_copy,
+                onTap: _add,
+                dark: true,
+              ),
+            ],
+          ),
           SliverToBoxAdapter(
             child: PageHeader(
+              safeTop: false,
               subtitle: isToday
                   ? '${Fmt.greeting()}  |  ${Fmt.shortDay(p.date)}'
                   : Fmt.day(p.date),
               title: isToday ? 'Today' : 'Attendance',
-              trailing: Row(
-                children: [
-                  CircleAction(
-                    icon: Iconsax.calendar_1_copy,
-                    onTap: () => _pickDate(p),
-                  ),
-                  8.hGap,
-                  CircleAction(
-                    icon: Iconsax.calendar_edit_copy,
-                    onTap: () => _markPast(p),
-                  ),
-                  8.hGap,
-                  CircleAction(
-                    icon: Iconsax.user_add_copy,
-                    onTap: _add,
-                    dark: true,
-                  ),
-                ],
-              ),
+              trailing: isToday
+                  ? null
+                  : TextButton.icon(
+                      onPressed: () => p.load(day: DateTime.now()),
+                      icon: const Icon(
+                        Iconsax.refresh_left_square_copy,
+                        size: 18,
+                      ),
+                      label: const Text('Back to today'),
+                    ),
             ),
           ),
           SliverPadding(
@@ -485,7 +501,7 @@ class _Filters extends StatelessWidget {
           chip(
             EmployeeFilter.notMarked,
             s['not_marked'] ?? 0,
-            'Pending',
+            provider.data!.isToday ? 'Pending' : 'No record',
             AppColors.notMarked,
           ),
           chip(
@@ -501,12 +517,8 @@ class _Filters extends StatelessWidget {
             'Left',
             AppColors.primary,
           ),
-          chip(
-            EmployeeFilter.away,
-            (s['leave'] ?? 0) + (s['absent'] ?? 0),
-            'Away',
-            AppColors.leave,
-          ),
+          chip(EmployeeFilter.absent, s['absent'] ?? 0, 'Absent', AppColors.absent),
+          chip(EmployeeFilter.onLeave, s['leave'] ?? 0, 'On leave', AppColors.leave),
         ],
       ),
     );

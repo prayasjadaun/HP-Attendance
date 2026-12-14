@@ -15,6 +15,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/home_app_bar.dart';
 import 'employees_screen.dart';
 import 'holidays_screen.dart';
 import 'leave_types_screen.dart';
@@ -76,7 +77,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _pickTime(String key, String current, String label) async {
-    final t = await context.pickTime(title: label, initial: _tod(current), confirmLabel: 'Save');
+    final t = await context.pickTime(
+      title: label,
+      initial: _tod(current),
+      confirmLabel: 'Save',
+    );
     if (t != null) _save({key: Fmt.tod24(t)});
   }
 
@@ -87,7 +92,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       message: 'Mark half day if worked less than',
       options: [
         for (final h in [3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0])
-          SheetOption(label: '${Fmt.days(h)} hours', value: h, selected: _s?.halfDayHours == h),
+          SheetOption(
+            label: '${Fmt.days(h)} hours',
+            value: h,
+            selected: _s?.halfDayHours == h,
+          ),
       ],
     );
     if (v != null) _save({'half_day_hours': v.toString()});
@@ -99,180 +108,259 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final s = _s;
     return RefreshIndicatorWrapper(
       onRefresh: _load,
-      child: ListView(
+      extraOffset: HomeAppBar.barHeight,
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        children: [
-          const PageHeader(subtitle: 'Admin', title: 'Settings'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.xl)),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(15)),
-                        child: const Icon(Iconsax.shield_tick_copy, color: Colors.white),
-                      ),
-                      14.hGap,
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(auth.adminName.isEmpty ? 'Admin' : auth.adminName, style: AppTextStyles.title.copyWith(color: Colors.white)),
-                            Text('Administrator  |  marks everyone\'s attendance', style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SectionLabel('Team & leave'),
-                GroupedList(
+        slivers: [
+          const HomeAppBar(scrolledSubtitle: 'Settings'),
+          SliverList.list(
+            children: [
+              const PageHeader(
+                safeTop: false,
+                subtitle: 'Admin',
+                title: 'Settings',
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GroupedTile(
-                      icon: Iconsax.people_copy,
-                      title: 'Employees',
-                      subtitle: 'Add, edit, deactivate, restore',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeesScreen())),
-                    ),
-                    GroupedTile(
-                      icon: Iconsax.category_copy,
-                      iconColor: AppColors.leave,
-                      title: 'Leave types',
-                      subtitle: 'CL, SL, EL... and yearly quota',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaveTypesScreen())),
-                    ),
-                    GroupedTile(
-                      icon: Iconsax.gift_copy,
-                      iconColor: AppColors.holiday,
-                      title: 'Holidays',
-                      subtitle: 'Not counted as absent',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HolidaysScreen())),
-                    ),
-                  ],
-                ),
-                const SectionLabel('Office timing'),
-                if (_error != null && s == null)
-                  EmptyState(icon: Iconsax.wifi_square_copy, title: 'Could not load settings', message: _error)
-                else if (s == null)
-                  const LoadingBlock(height: 150)
-                else ...[
-                  GroupedList(
-                    children: [
-                      GroupedTile(
-                        icon: Iconsax.sun_1_copy,
-                        iconColor: AppColors.warning,
-                        title: 'Office starts',
-                        value: Fmt.hhmm(s.short(s.officeStart)),
-                        onTap: () => _pickTime('office_start', s.officeStart, 'Office starts at'),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.ink,
+                        borderRadius: BorderRadius.circular(AppRadius.xl),
                       ),
-                      GroupedTile(
-                        icon: Iconsax.timer_start_copy,
-                        iconColor: AppColors.error,
-                        title: 'Late after',
-                        subtitle: 'Grace period ends',
-                        value: Fmt.hhmm(s.short(s.graceUntil)),
-                        onTap: () => _pickTime('grace_until', s.graceUntil, 'Late after'),
-                      ),
-                      GroupedTile(
-                        icon: Iconsax.moon_copy,
-                        iconColor: AppColors.primary,
-                        title: 'Office ends',
-                        value: Fmt.hhmm(s.short(s.officeEnd)),
-                        onTap: () => _pickTime('office_end', s.officeEnd, 'Office ends at'),
-                      ),
-                      GroupedTile(
-                        icon: Iconsax.clock_copy,
-                        iconColor: AppColors.halfDay,
-                        title: 'Half day below',
-                        value: '${Fmt.days(s.halfDayHours)} h',
-                        onTap: _pickHalfDay,
-                      ),
-                    ],
-                  ),
-                  const SectionLabel('Weekly off'),
-                  AppCard(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            for (var i = 0; i < 7; i++)
-                              GestureDetector(
-                                onTap: () {
-                                  final next = {...s.weeklyOffs};
-                                  next.contains(i) ? next.remove(i) : next.add(i);
-                                  _save({'weekly_offs': (next.toList()..sort()).join(',')});
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
-                                  width: 40,
-                                  height: 40,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: s.weeklyOffs.contains(i) ? AppColors.ink : AppColors.background,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    _days[i],
-                                    style: AppTextStyles.body.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: s.weeklyOffs.contains(i) ? Colors.white : AppColors.textSecondary,
-                                    ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            child: const Icon(
+                              Iconsax.shield_tick_copy,
+                              color: Colors.white,
+                            ),
+                          ),
+                          14.hGap,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  auth.adminName.isEmpty
+                                      ? 'Admin'
+                                      : auth.adminName,
+                                  style: AppTextStyles.title.copyWith(
+                                    color: Colors.white,
                                   ),
                                 ),
-                              ),
-                          ],
+                                Text(
+                                  'Administrator  |  marks everyone\'s attendance',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: AppColors.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SectionLabel('Team & leave'),
+                    GroupedList(
+                      children: [
+                        GroupedTile(
+                          icon: Iconsax.people_copy,
+                          title: 'Employees',
+                          subtitle: 'Add, edit, deactivate, restore',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const EmployeesScreen(),
+                            ),
+                          ),
                         ),
-                        10.vGap,
-                        Text(
-                          s.weeklyOffs.isEmpty
-                              ? 'No weekly off'
-                              : 'Off on ${(s.weeklyOffs.toList()..sort()).map((d) => _dayNames[d]).join(', ')}',
-                          style: AppTextStyles.caption,
-                          textAlign: TextAlign.center,
+                        GroupedTile(
+                          icon: Iconsax.category_copy,
+                          iconColor: AppColors.leave,
+                          title: 'Leave types',
+                          subtitle: 'CL, SL, EL... and yearly quota',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const LeaveTypesScreen(),
+                            ),
+                          ),
+                        ),
+                        GroupedTile(
+                          icon: Iconsax.gift_copy,
+                          iconColor: AppColors.holiday,
+                          title: 'Holidays',
+                          subtitle: 'Not counted as absent',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const HolidaysScreen(),
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-                const SectionLabel('App'),
-                GroupedList(
-                  children: [
-                    GroupedTile(
-                      icon: Iconsax.global_copy,
-                      iconColor: AppColors.textSecondary,
-                      title: 'Server',
-                      subtitle: ApiConfig.baseUrl,
-                      onTap: () async {
-                        await ServerSheet.show(context);
-                        if (mounted) setState(() {});
-                        _load();
-                      },
+                    const SectionLabel('Office timing'),
+                    if (_error != null && s == null)
+                      EmptyState(
+                        icon: Iconsax.wifi_square_copy,
+                        title: 'Could not load settings',
+                        message: _error,
+                      )
+                    else if (s == null)
+                      const LoadingBlock(height: 150)
+                    else ...[
+                      GroupedList(
+                        children: [
+                          GroupedTile(
+                            icon: Iconsax.sun_1_copy,
+                            iconColor: AppColors.warning,
+                            title: 'Office starts',
+                            value: Fmt.hhmm(s.short(s.officeStart)),
+                            onTap: () => _pickTime(
+                              'office_start',
+                              s.officeStart,
+                              'Office starts at',
+                            ),
+                          ),
+                          GroupedTile(
+                            icon: Iconsax.timer_start_copy,
+                            iconColor: AppColors.error,
+                            title: 'Late after',
+                            subtitle: 'Grace period ends',
+                            value: Fmt.hhmm(s.short(s.graceUntil)),
+                            onTap: () => _pickTime(
+                              'grace_until',
+                              s.graceUntil,
+                              'Late after',
+                            ),
+                          ),
+                          GroupedTile(
+                            icon: Iconsax.moon_copy,
+                            iconColor: AppColors.primary,
+                            title: 'Office ends',
+                            value: Fmt.hhmm(s.short(s.officeEnd)),
+                            onTap: () => _pickTime(
+                              'office_end',
+                              s.officeEnd,
+                              'Office ends at',
+                            ),
+                          ),
+                          GroupedTile(
+                            icon: Iconsax.clock_copy,
+                            iconColor: AppColors.halfDay,
+                            title: 'Half day below',
+                            value: '${Fmt.days(s.halfDayHours)} h',
+                            onTap: _pickHalfDay,
+                          ),
+                        ],
+                      ),
+                      const SectionLabel('Weekly off'),
+                      AppCard(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                for (var i = 0; i < 7; i++)
+                                  GestureDetector(
+                                    onTap: () {
+                                      final next = {...s.weeklyOffs};
+                                      next.contains(i)
+                                          ? next.remove(i)
+                                          : next.add(i);
+                                      _save({
+                                        'weekly_offs': (next.toList()..sort())
+                                            .join(','),
+                                      });
+                                    },
+                                    child: AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 160,
+                                      ),
+                                      width: 40,
+                                      height: 40,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: s.weeklyOffs.contains(i)
+                                            ? AppColors.ink
+                                            : AppColors.background,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        _days[i],
+                                        style: AppTextStyles.body.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                          color: s.weeklyOffs.contains(i)
+                                              ? Colors.white
+                                              : AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            10.vGap,
+                            Text(
+                              s.weeklyOffs.isEmpty
+                                  ? 'No weekly off'
+                                  : 'Off on ${(s.weeklyOffs.toList()..sort()).map((d) => _dayNames[d]).join(', ')}',
+                              style: AppTextStyles.caption,
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SectionLabel('App'),
+                    GroupedList(
+                      children: [
+                        GroupedTile(
+                          icon: Iconsax.global_copy,
+                          iconColor: AppColors.textSecondary,
+                          title: 'Server',
+                          subtitle: ApiConfig.baseUrl,
+                          onTap: () async {
+                            await ServerSheet.show(context);
+                            if (mounted) setState(() {});
+                            _load();
+                          },
+                        ),
+                        GroupedTile(
+                          icon: Iconsax.logout_copy,
+                          title: 'Log out',
+                          destructive: true,
+                          onTap: () async {
+                            final ok = await context.confirm(
+                              'Log out?',
+                              'You will need to sign in again.',
+                              ok: 'Log out',
+                              destructive: true,
+                            );
+                            if (ok && context.mounted) {
+                              context.read<AuthProvider>().logout();
+                            }
+                          },
+                        ),
+                      ],
                     ),
-                    GroupedTile(
-                      icon: Iconsax.logout_copy,
-                      title: 'Log out',
-                      destructive: true,
-                      onTap: () async {
-                        final ok = await context.confirm('Log out?', 'You will need to sign in again.', ok: 'Log out', destructive: true);
-                        if (ok && context.mounted) context.read<AuthProvider>().logout();
-                      },
-                    ),
+                    SizedBox(height: AppBottomNav.contentInset(context)),
                   ],
                 ),
-                SizedBox(height: AppBottomNav.contentInset(context)),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),

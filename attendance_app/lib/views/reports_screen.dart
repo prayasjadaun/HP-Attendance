@@ -14,6 +14,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/home_app_bar.dart';
 import '../widgets/period_picker.dart';
 import 'employee_detail_screen.dart';
 import 'pdf_preview_screen.dart';
@@ -86,8 +87,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
       MaterialPageRoute(
         builder: (_) => PdfPreviewScreen(
           title: 'Attendance report',
-          fileName: PdfReportService.fileName(detailed ? 'Attendance_Detailed' : 'Attendance_Summary', Fmt.range(range)),
-          build: () async => PdfReportService.company(await _api.report(range, days: true), includeEmployeePages: detailed),
+          fileName: PdfReportService.fileName(
+            detailed ? 'Attendance_Detailed' : 'Attendance_Summary',
+            Fmt.range(range),
+          ),
+          build: () async => PdfReportService.company(
+            await _api.report(range, days: true),
+            includeEmployeePages: detailed,
+          ),
         ),
       ),
     );
@@ -102,7 +109,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ShareParams(
           files: [XFile(file.path)],
           subject: 'Attendance ${Fmt.range(_range)}',
-          sharePositionOrigin: box == null ? null : Rect.fromLTWH(0, 0, box.size.width, 100),
+          sharePositionOrigin: box == null
+              ? null
+              : Rect.fromLTWH(0, 0, box.size.width, 100),
         ),
       );
     } on ApiException catch (e) {
@@ -115,7 +124,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   List<EmployeeReportRow> get _rows {
     final rows = [...?_report?.rows];
-    int Function(EmployeeReportRow, EmployeeReportRow) by(num Function(ReportSummary) f) =>
+    int Function(EmployeeReportRow, EmployeeReportRow) by(
+      num Function(ReportSummary) f,
+    ) =>
         (a, b) => f(b.summary).compareTo(f(a.summary));
     switch (_sort) {
       case _Sort.name:
@@ -139,105 +150,132 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final r = _report;
     return RefreshIndicatorWrapper(
       onRefresh: _load,
-      child: ListView(
+      extraOffset: HomeAppBar.barHeight,
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        children: [
-          PageHeader(subtitle: 'Any period', title: 'Reports'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PeriodPicker(
-                  period: _period,
-                  range: _range,
-                  periods: const [
-                    Period.thisMonth,
-                    Period.lastMonth,
-                    Period.today,
-                    Period.thisWeek,
-                    Period.last3Months,
-                    Period.thisYear,
-                    Period.custom,
-                  ],
-                  onChanged: (p, range) {
-                    setState(() {
-                      _period = p;
-                      _range = range;
-                    });
-                    _load();
-                  },
-                ),
-                AppSpacing.md.vGap,
-                if (_loading && r == null)
-                  const LoadingBlock()
-                else if (_error != null && r == null)
-                  EmptyState(
-                    icon: Iconsax.wifi_square_copy,
-                    title: 'Could not load report',
-                    message: _error,
-                    action: OutlinedButton(onPressed: _load, child: const Text('Retry')),
-                  )
-                else if (r != null)
-                  AnimatedOpacity(
-                    opacity: _loading ? 0.45 : 1,
-                    duration: const Duration(milliseconds: 180),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _overview(r),
-                        12.vGap,
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _exportTile(Iconsax.document_text_copy, 'PDF', 'Preview & share', AppColors.error, _pdf, false),
-                            ),
-                            8.hGap,
-                            Expanded(
-                              child: _exportTile(
-                                Iconsax.document_download_copy,
-                                'Excel',
-                                '4 sheets',
-                                AppColors.success,
-                                _excel,
-                                _exportingExcel,
-                              ),
-                            ),
-                          ],
+        slivers: [
+          HomeAppBar(scrolledSubtitle: 'Reports  |  ${Fmt.range(_range)}'),
+          SliverList.list(
+            children: [
+              const PageHeader(
+                safeTop: false,
+                subtitle: 'Any period',
+                title: 'Reports',
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PeriodPicker(
+                      period: _period,
+                      range: _range,
+                      periods: const [
+                        Period.thisMonth,
+                        Period.lastMonth,
+                        Period.today,
+                        Period.thisWeek,
+                        Period.last3Months,
+                        Period.thisYear,
+                        Period.custom,
+                      ],
+                      onChanged: (p, range) {
+                        setState(() {
+                          _period = p;
+                          _range = range;
+                        });
+                        _load();
+                      },
+                    ),
+                    AppSpacing.md.vGap,
+                    if (_loading && r == null)
+                      const LoadingBlock()
+                    else if (_error != null && r == null)
+                      EmptyState(
+                        icon: Iconsax.wifi_square_copy,
+                        title: 'Could not load report',
+                        message: _error,
+                        action: OutlinedButton(
+                          onPressed: _load,
+                          child: const Text('Retry'),
                         ),
-                        SectionLabel('Employees  |  ${r.rows.length}'),
-                        _sortChips(),
-                        10.vGap,
-                        if (r.rows.isEmpty)
-                          const EmptyState(icon: Iconsax.people_copy, title: 'No employees in this period')
-                        else
-                          GroupedList(
-                            indent: 0,
-                            children: [
-                              for (final row in _rows)
-                                _EmployeeReportRow(
-                                  row: row,
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => EmployeeDetailScreen(
-                                        employee: Employee(id: row.id, empCode: row.code, name: row.name, designation: row.designation),
-                                        initialTab: DetailTab.history,
-                                        initialPeriod: _period,
-                                        initialRange: _range,
-                                      ),
-                                    ),
+                      )
+                    else if (r != null)
+                      AnimatedOpacity(
+                        opacity: _loading ? 0.45 : 1,
+                        duration: const Duration(milliseconds: 180),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _overview(r),
+                            12.vGap,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _exportTile(
+                                    Iconsax.document_text_copy,
+                                    'PDF',
+                                    'Preview & share',
+                                    AppColors.error,
+                                    _pdf,
+                                    false,
                                   ),
                                 ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                SizedBox(height: AppBottomNav.contentInset(context)),
-              ],
-            ),
+                                8.hGap,
+                                Expanded(
+                                  child: _exportTile(
+                                    Iconsax.document_download_copy,
+                                    'Excel',
+                                    '4 sheets',
+                                    AppColors.success,
+                                    _excel,
+                                    _exportingExcel,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SectionLabel('Employees  |  ${r.rows.length}'),
+                            _sortChips(),
+                            10.vGap,
+                            if (r.rows.isEmpty)
+                              const EmptyState(
+                                icon: Iconsax.people_copy,
+                                title: 'No employees in this period',
+                              )
+                            else
+                              GroupedList(
+                                indent: 0,
+                                children: [
+                                  for (final row in _rows)
+                                    _EmployeeReportRow(
+                                      row: row,
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => EmployeeDetailScreen(
+                                            employee: Employee(
+                                              id: row.id,
+                                              empCode: row.code,
+                                              name: row.name,
+                                              designation: row.designation,
+                                            ),
+                                            initialTab: DetailTab.history,
+                                            initialPeriod: _period,
+                                            initialRange: _range,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+                    SizedBox(height: AppBottomNav.contentInset(context)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -255,12 +293,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
     ];
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.xl)),
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('TOTAL WORKED', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
-          Text(Fmt.minutes(r.total('total_worked_minutes')), style: AppTextStyles.largeTitle.copyWith(color: Colors.white, fontSize: 34)),
+          Text(
+            'TOTAL WORKED',
+            style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted),
+          ),
+          Text(
+            Fmt.minutes(r.total('total_worked_minutes')),
+            style: AppTextStyles.largeTitle.copyWith(
+              color: Colors.white,
+              fontSize: 34,
+            ),
+          ),
           Text(
             '${r.total('employees')} employees  |  ${r.total('present')} present days  |  ${Fmt.minutes(r.total('total_late_minutes'))} late  |  ${Fmt.minutes(r.total('total_overtime_minutes'))} OT',
             style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted),
@@ -278,7 +328,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               for (final (v, l, c) in tiles)
                 Container(
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: AppColors.inkRaised, borderRadius: BorderRadius.circular(AppRadius.md)),
+                  decoration: BoxDecoration(
+                    color: AppColors.inkRaised,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -286,10 +339,25 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       Container(
                         width: 14,
                         height: 3,
-                        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
+                        decoration: BoxDecoration(
+                          color: c,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
-                      Text(v, style: AppTextStyles.title.copyWith(color: Colors.white, height: 1)),
-                      Text(l, style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted, fontSize: 10.5)),
+                      Text(
+                        v,
+                        style: AppTextStyles.title.copyWith(
+                          color: Colors.white,
+                          height: 1,
+                        ),
+                      ),
+                      Text(
+                        l,
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.inkMuted,
+                          fontSize: 10.5,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -300,7 +368,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Widget _exportTile(IconData icon, String title, String sub, Color color, VoidCallback onTap, bool busy) => AppCard(
+  Widget _exportTile(
+    IconData icon,
+    String title,
+    String sub,
+    Color color,
+    VoidCallback onTap,
+    bool busy,
+  ) => AppCard(
     onTap: busy ? null : onTap,
     padding: const EdgeInsets.all(12),
     child: Row(
@@ -308,11 +383,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
         Container(
           width: 38,
           height: 38,
-          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: busy
               ? Padding(
                   padding: const EdgeInsets.all(10),
-                  child: CircularProgressIndicator(strokeWidth: 2, color: color),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: color,
+                  ),
                 )
               : Icon(icon, color: color, size: 19),
         ),
@@ -321,7 +402,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w800)),
+              Text(
+                title,
+                style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w800),
+              ),
               Text(sub, style: AppTextStyles.caption.copyWith(fontSize: 11)),
             ],
           ),
@@ -353,15 +437,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: _sort == e.key ? AppColors.primary : AppColors.surface,
+                    color: _sort == e.key
+                        ? AppColors.primary
+                        : AppColors.surface,
                     borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: _sort == e.key ? AppColors.primary : AppColors.border),
+                    border: Border.all(
+                      color: _sort == e.key
+                          ? AppColors.primary
+                          : AppColors.border,
+                    ),
                   ),
                   child: Text(
                     e.value,
                     style: AppTextStyles.caption.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: _sort == e.key ? Colors.white : AppColors.textPrimary,
+                      color: _sort == e.key
+                          ? Colors.white
+                          : AppColors.textPrimary,
                     ),
                   ),
                 ),
@@ -382,13 +474,19 @@ class _EmployeeReportRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = row.summary;
     final pct = s.attendancePercent;
-    final pctColor = pct >= 90 ? AppColors.success : (pct >= 75 ? AppColors.warning : AppColors.error);
+    final pctColor = pct >= 90
+        ? AppColors.success
+        : (pct >= 75 ? AppColors.warning : AppColors.error);
     Widget stat(String v, String l, Color c) => Expanded(
       child: Column(
         children: [
           Text(
             v,
-            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w800, color: c, fontSize: 13),
+            style: AppTextStyles.body.copyWith(
+              fontWeight: FontWeight.w800,
+              color: c,
+              fontSize: 13,
+            ),
           ),
           Text(l, style: AppTextStyles.caption.copyWith(fontSize: 9.5)),
         ],
@@ -402,13 +500,21 @@ class _EmployeeReportRow extends StatelessWidget {
           children: [
             Row(
               children: [
-                EmployeeAvatar(Employee(id: row.id, empCode: row.code, name: row.name), size: 40),
+                EmployeeAvatar(
+                  Employee(id: row.id, empCode: row.code, name: row.name),
+                  size: 40,
+                ),
                 12.hGap,
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(row.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                      Text(
+                        row.name,
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       Text(
                         '${Fmt.minutes(s.totalWorked)} worked  |  avg in ${Fmt.hhmm(s.avgPunchIn)}',
                         maxLines: 1,
@@ -434,7 +540,10 @@ class _EmployeeReportRow extends StatelessWidget {
                       Center(
                         child: Text(
                           pct.toStringAsFixed(0),
-                          style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w800, color: pctColor),
+                          style: AppTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: pctColor,
+                          ),
                         ),
                       ),
                     ],
@@ -445,7 +554,10 @@ class _EmployeeReportRow extends StatelessWidget {
             12.vGap,
             Container(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(AppRadius.sm)),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
               child: Row(
                 children: [
                   stat('${s.onTime}', 'On time', AppColors.onTime),

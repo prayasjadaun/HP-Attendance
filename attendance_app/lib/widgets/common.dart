@@ -289,15 +289,18 @@ class EmployeeAvatar extends StatelessWidget {
 
 /// Big iOS-style page title used at the top of each tab.
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.subtitle, this.trailing});
+  const PageHeader({super.key, required this.title, this.subtitle, this.trailing, this.safeTop = true});
   final String title;
   final String? subtitle;
   final Widget? trailing;
 
+  /// Add the status-bar inset on top. Off when a pinned bar sits above.
+  final bool safeTop;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(AppSpacing.md + 4, MediaQuery.paddingOf(context).top + AppSpacing.md, AppSpacing.md, AppSpacing.md),
+      padding: EdgeInsets.fromLTRB(AppSpacing.md + 4, (safeTop ? MediaQuery.paddingOf(context).top : 0) + AppSpacing.md, AppSpacing.md, AppSpacing.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [

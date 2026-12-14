@@ -6,6 +6,7 @@ import '../core/haptics.dart';
 import '../core/native_glass.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_bottom_nav.dart';
+import 'calendar_screen.dart';
 import 'leaves_screen.dart';
 import 'reports_screen.dart';
 import 'settings_screen.dart';
@@ -27,6 +28,7 @@ class _ShellScreenState extends State<ShellScreen> {
   static const _items = [
     AppBottomNavItem(icon: Iconsax.finger_scan_copy, selectedIcon: Iconsax.finger_scan, label: 'Attendance', nativeIconAsset: 'assets/nav/attendance.png'),
     AppBottomNavItem(icon: Iconsax.airplane_copy, selectedIcon: Iconsax.airplane, label: 'Leaves', nativeIconAsset: 'assets/nav/leaves.png'),
+    AppBottomNavItem(icon: Iconsax.calendar_2_copy, selectedIcon: Iconsax.calendar_2, label: 'Calendar', nativeIconAsset: 'assets/nav/calendar.png'),
     AppBottomNavItem(icon: Iconsax.chart_2_copy, selectedIcon: Iconsax.chart_2, label: 'Reports', nativeIconAsset: 'assets/nav/reports.png'),
     AppBottomNavItem(icon: Iconsax.setting_2_copy, selectedIcon: Iconsax.setting_2, label: 'Settings', nativeIconAsset: 'assets/nav/settings.png'),
   ];
@@ -35,7 +37,7 @@ class _ShellScreenState extends State<ShellScreen> {
     for (final item in _items) AdaptiveNavigationDestination(icon: AssetImage(item.nativeIconAsset), label: item.label),
   ];
 
-  static const _pages = [TodayScreen(), LeavesScreen(), ReportsScreen(), SettingsScreen()];
+  static const _pages = [TodayScreen(), LeavesScreen(), CalendarScreen(), ReportsScreen(), SettingsScreen()];
 
   /// Height of the native tab bar above the home indicator.
   static const double _nativeTabBarHeight = 50;

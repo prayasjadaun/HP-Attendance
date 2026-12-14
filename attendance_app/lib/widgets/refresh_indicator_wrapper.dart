@@ -8,7 +8,10 @@ class RefreshIndicatorWrapper extends StatelessWidget {
   final Widget child;
   final Future<void> Function() onRefresh;
 
-  const RefreshIndicatorWrapper({super.key, required this.child, required this.onRefresh});
+  /// Extra space under the status bar, e.g. a pinned bar's height.
+  final double extraOffset;
+
+  const RefreshIndicatorWrapper({super.key, required this.child, required this.onRefresh, this.extraOffset = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +23,7 @@ class RefreshIndicatorWrapper extends StatelessWidget {
       displacement: 50,
       // Tab screens draw under the status bar; without this offset the
       // spinner would hide behind it.
-      edgeOffset: MediaQuery.paddingOf(context).top,
+      edgeOffset: MediaQuery.paddingOf(context).top + extraOffset,
       child: child,
     );
   }

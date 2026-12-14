@@ -14,6 +14,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/home_app_bar.dart';
 import '../widgets/leave_widgets.dart';
 import 'apply_leave_screen.dart';
 import '../widgets/refresh_indicator_wrapper.dart';
@@ -55,7 +56,10 @@ class _LeavesScreenState extends State<LeavesScreen> {
   }
 
   Future<void> _add() async {
-    final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const ApplyLeaveScreen()));
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const ApplyLeaveScreen()),
+    );
     if (saved == true && mounted) {
       _load();
       context.read<DashboardProvider>().load();
@@ -73,13 +77,18 @@ class _LeavesScreenState extends State<LeavesScreen> {
   Widget build(BuildContext context) {
     final today = DateUtils.dateOnly(DateTime.now());
     final active = _all.where((l) => !l.isCancelled).toList();
-    final onLeaveToday = active.where((l) => !l.start.isAfter(today) && !l.end.isBefore(today)).toList();
-    final upcoming = active.where((l) => !l.end.isBefore(today)).toList()..sort((a, b) => a.start.compareTo(b.start));
+    final onLeaveToday = active
+        .where((l) => !l.start.isAfter(today) && !l.end.isBefore(today))
+        .toList();
+    final upcoming = active.where((l) => !l.end.isBefore(today)).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
     final past = active.where((l) => l.end.isBefore(today)).toList();
     final cancelled = _all.where((l) => l.isCancelled).toList();
     final daysThisYear = active.fold<double>(0, (s, l) => s + l.days);
     final thisMonth = active
-        .where((l) => l.start.month == today.month && l.start.year == today.year)
+        .where(
+          (l) => l.start.month == today.month && l.start.year == today.year,
+        )
         .fold<double>(0, (s, l) => s + l.days);
 
     var list = switch (_view) {
@@ -89,114 +98,159 @@ class _LeavesScreenState extends State<LeavesScreen> {
     };
     final q = _q.trim().toLowerCase();
     if (q.isNotEmpty) {
-      list = list.where((l) => l.employeeName.toLowerCase().contains(q) || l.typeCode.toLowerCase().contains(q)).toList();
+      list = list
+          .where(
+            (l) =>
+                l.employeeName.toLowerCase().contains(q) ||
+                l.typeCode.toLowerCase().contains(q),
+          )
+          .toList();
     }
 
     // group by month
     final groups = <String, List<Leave>>{};
     for (final l in list) {
-      groups.putIfAbsent(DateFormat('MMMM yyyy').format(l.start), () => []).add(l);
+      groups
+          .putIfAbsent(DateFormat('MMMM yyyy').format(l.start), () => [])
+          .add(l);
     }
 
     return RefreshIndicatorWrapper(
       onRefresh: _load,
-      child: ListView(
+      extraOffset: HomeAppBar.barHeight,
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        children: [
-          PageHeader(
-            subtitle: 'Leave management',
-            title: 'Leaves',
-            trailing: Row(
-              children: [
-                CircleAction(
-                  icon: Iconsax.calendar_1_copy,
-                  badge: '$_year',
-                  onTap: () async {
-                    final now = DateTime.now().year;
-                    final y = await showAppActionSheet<int>(
-                      context,
-                      title: 'Show leaves for',
-                      options: [
-                        for (final y in [now + 1, now, now - 1, now - 2])
-                          SheetOption(
-                            label: '$y',
-                            value: y,
-                            subtitle: y == now ? 'This year' : (y == now + 1 ? 'Next year' : null),
-                            selected: y == _year,
-                          ),
-                      ],
-                    );
-                    if (y != null) {
-                      setState(() => _year = y);
-                      _load();
-                    }
-                  },
-                ),
-                8.hGap,
-                CircleAction(icon: Iconsax.add_copy, onTap: _add, dark: true),
-              ],
-            ),
+        slivers: [
+          HomeAppBar(
+            scrolledSubtitle: 'Leaves  |  $_year',
+            actions: [
+              CircleAction(
+                icon: Iconsax.calendar_1_copy,
+                badge: '$_year',
+                onTap: () async {
+                  final now = DateTime.now().year;
+                  final y = await showAppActionSheet<int>(
+                    context,
+                    title: 'Show leaves for',
+                    options: [
+                      for (final y in [now + 1, now, now - 1, now - 2])
+                        SheetOption(
+                          label: '$y',
+                          value: y,
+                          subtitle: y == now
+                              ? 'This year'
+                              : (y == now + 1 ? 'Next year' : null),
+                          selected: y == _year,
+                        ),
+                    ],
+                  );
+                  if (y != null) {
+                    setState(() => _year = y);
+                    _load();
+                  }
+                },
+              ),
+              CircleAction(icon: Iconsax.add_copy, onTap: _add, dark: true),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _hero(onLeaveToday, upcoming.length, thisMonth, daysThisYear),
-                AppSpacing.md.vGap,
-                CupertinoSlidingSegmentedControl<_View>(
-                  groupValue: _view,
-                  thumbColor: AppColors.surface,
-                  backgroundColor: AppColors.border,
-                  padding: const EdgeInsets.all(3),
-                  children: {
-                    for (final (v, label, n) in [
-                      (_View.upcoming, 'Upcoming', upcoming.length),
-                      (_View.past, 'Past', past.length),
-                      (_View.cancelled, 'Cancelled', cancelled.length),
-                    ])
-                      v: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Text('$label $n', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, fontSize: 13)),
-                      ),
-                  },
-                  onValueChanged: (v) => setState(() => _view = v ?? _View.upcoming),
-                ),
-                12.vGap,
-                TextField(
-                  onChanged: (v) => setState(() => _q = v),
-                  decoration: const InputDecoration(
-                    hintText: 'Search employee or type (CL, SL...)',
-                    prefixIcon: Icon(Iconsax.search_normal_1_copy, size: 19),
-                    contentPadding: EdgeInsets.symmetric(vertical: 13),
-                  ),
-                ),
-                if (_loading && _all.isEmpty)
-                  const LoadingBlock()
-                else if (_error != null && _all.isEmpty)
-                  EmptyState(icon: Iconsax.wifi_square_copy, title: 'Could not load', message: _error)
-                else if (list.isEmpty)
-                  EmptyState(
-                    icon: Iconsax.airplane_copy,
-                    title: switch (_view) {
-                      _View.upcoming => 'No upcoming leaves',
-                      _View.past => 'No past leaves in $_year',
-                      _View.cancelled => 'Nothing cancelled',
-                    },
-                    message: _view == _View.upcoming ? 'Tap + to add a leave for someone.' : null,
-                  )
-                else
-                  for (final g in groups.entries) ...[
-                    SectionLabel(g.key, trailing: Text('${Fmt.days(g.value.fold<double>(0, (s, l) => s + l.days))} days', style: AppTextStyles.caption)),
-                    GroupedList(
-                      indent: 74,
-                      children: [for (final l in g.value) LeaveRow(leave: l, onTap: () => _open(l))],
+          SliverList.list(
+            children: [
+              const PageHeader(
+                safeTop: false,
+                subtitle: 'Leave management',
+                title: 'Leaves',
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _hero(
+                      onLeaveToday,
+                      upcoming.length,
+                      thisMonth,
+                      daysThisYear,
                     ),
+                    AppSpacing.md.vGap,
+                    CupertinoSlidingSegmentedControl<_View>(
+                      groupValue: _view,
+                      thumbColor: AppColors.surface,
+                      backgroundColor: AppColors.border,
+                      padding: const EdgeInsets.all(3),
+                      children: {
+                        for (final (v, label, n) in [
+                          (_View.upcoming, 'Upcoming', upcoming.length),
+                          (_View.past, 'Past', past.length),
+                          (_View.cancelled, 'Cancelled', cancelled.length),
+                        ])
+                          v: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            child: Text(
+                              '$label $n',
+                              style: AppTextStyles.body.copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                      },
+                      onValueChanged: (v) =>
+                          setState(() => _view = v ?? _View.upcoming),
+                    ),
+                    12.vGap,
+                    TextField(
+                      onChanged: (v) => setState(() => _q = v),
+                      decoration: const InputDecoration(
+                        hintText: 'Search employee or type (CL, SL...)',
+                        prefixIcon: Icon(
+                          Iconsax.search_normal_1_copy,
+                          size: 19,
+                        ),
+                        contentPadding: EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                    if (_loading && _all.isEmpty)
+                      const LoadingBlock()
+                    else if (_error != null && _all.isEmpty)
+                      EmptyState(
+                        icon: Iconsax.wifi_square_copy,
+                        title: 'Could not load',
+                        message: _error,
+                      )
+                    else if (list.isEmpty)
+                      EmptyState(
+                        icon: Iconsax.airplane_copy,
+                        title: switch (_view) {
+                          _View.upcoming => 'No upcoming leaves',
+                          _View.past => 'No past leaves in $_year',
+                          _View.cancelled => 'Nothing cancelled',
+                        },
+                        message: _view == _View.upcoming
+                            ? 'Tap + to add a leave for someone.'
+                            : null,
+                      )
+                    else
+                      for (final g in groups.entries) ...[
+                        SectionLabel(
+                          g.key,
+                          trailing: Text(
+                            '${Fmt.days(g.value.fold<double>(0, (s, l) => s + l.days))} days',
+                            style: AppTextStyles.caption,
+                          ),
+                        ),
+                        GroupedList(
+                          indent: 74,
+                          children: [
+                            for (final l in g.value)
+                              LeaveRow(leave: l, onTap: () => _open(l)),
+                          ],
+                        ),
+                      ],
+                    SizedBox(height: AppBottomNav.contentInset(context)),
                   ],
-                SizedBox(height: AppBottomNav.contentInset(context)),
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -206,14 +260,23 @@ class _LeavesScreenState extends State<LeavesScreen> {
   Widget _hero(List<Leave> today, int upcoming, double month, double year) {
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.xl)),
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('ON LEAVE TODAY', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
+          Text(
+            'ON LEAVE TODAY',
+            style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted),
+          ),
           8.vGap,
           if (today.isEmpty)
-            Text('Everyone is available', style: AppTextStyles.title.copyWith(color: Colors.white))
+            Text(
+              'Everyone is available',
+              style: AppTextStyles.title.copyWith(color: Colors.white),
+            )
           else
             Wrap(
               spacing: 6,
@@ -222,15 +285,38 @@ class _LeavesScreenState extends State<LeavesScreen> {
                 for (final l in today)
                   Container(
                     padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
-                    decoration: BoxDecoration(color: AppColors.inkRaised, borderRadius: BorderRadius.circular(AppRadius.pill)),
+                    decoration: BoxDecoration(
+                      color: AppColors.inkRaised,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        EmployeeAvatar(Employee(id: l.employeeId, empCode: l.employeeCode, name: l.employeeName), size: 24),
+                        EmployeeAvatar(
+                          Employee(
+                            id: l.employeeId,
+                            empCode: l.employeeCode,
+                            name: l.employeeName,
+                          ),
+                          size: 24,
+                        ),
                         6.hGap,
-                        Text(l.employeeName.split(' ').first, style: AppTextStyles.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
+                        Text(
+                          l.employeeName.split(' ').first,
+                          style: AppTextStyles.caption.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         5.hGap,
-                        Text(l.isHalfDay ? '${l.typeCode} 1/2' : l.typeCode, style: AppTextStyles.caption.copyWith(color: leaveColor(l.typeCode), fontWeight: FontWeight.w800, fontSize: 10.5)),
+                        Text(
+                          l.isHalfDay ? '${l.typeCode} 1/2' : l.typeCode,
+                          style: AppTextStyles.caption.copyWith(
+                            color: leaveColor(l.typeCode),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 10.5,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -254,7 +340,13 @@ class _LeavesScreenState extends State<LeavesScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(v, style: AppTextStyles.heading.copyWith(color: Colors.white)),
-        Text(l, style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted, fontSize: 11)),
+        Text(
+          l,
+          style: AppTextStyles.caption.copyWith(
+            color: AppColors.inkMuted,
+            fontSize: 11,
+          ),
+        ),
       ],
     ),
   );
