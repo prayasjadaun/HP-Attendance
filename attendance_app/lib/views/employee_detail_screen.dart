@@ -24,6 +24,8 @@ import '../widgets/slide_to_confirm.dart';
 import 'apply_leave_screen.dart';
 import 'employee_form_screen.dart';
 import 'pdf_preview_screen.dart';
+import '../widgets/pickers.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
 
 enum DetailTab { today, history, leaves }
 
@@ -92,6 +94,21 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
       _todayError = e.message;
     }
     if (mounted) setState(() => _loadingToday = false);
+  }
+
+  Future<void> _addPastDay() async {
+    final yesterday = DateUtils.dateOnly(DateTime.now()).subtract(const Duration(days: 1));
+    final d = await context.pickDate(
+      title: 'Add attendance for',
+      subtitle: _employee.name,
+      initial: yesterday,
+      first: DateTime(2024),
+      last: yesterday,
+      confirmLabel: 'Next: set time',
+    );
+    if (d == null || !mounted) return;
+    final changed = await DayEditSheet.openFor(context, _employee, d);
+    if (changed && mounted) _loadReport();
   }
 
   Future<void> _loadReport() async {
@@ -316,8 +333,7 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        color: AppColors.primary,
+      body: RefreshIndicatorWrapper(
         onRefresh: _refreshAll,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.xxl),
@@ -413,6 +429,13 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
             title: 'Add leave',
             subtitle: 'Today or any future dates',
             onTap: () => _applyLeave(date: DateTime.now()),
+          ),
+          GroupedTile(
+            icon: Iconsax.calendar_add_copy,
+            iconColor: AppColors.primary,
+            title: 'Add past attendance',
+            subtitle: 'Enter in / out time for any earlier date',
+            onTap: _addPastDay,
           ),
           if (t == null || (t.punchIn == null && t.status != 'absent' && t.leaveCode == null))
             GroupedTile(icon: Iconsax.close_circle_copy, iconColor: AppColors.error, title: 'Mark absent today', onTap: _markAbsent),

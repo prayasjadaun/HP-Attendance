@@ -7,6 +7,7 @@ import '../core/periods.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_text_styles.dart';
+import 'pickers.dart';
 
 /// Horizontal period chips + the selected range, with a custom range picker.
 class PeriodPicker extends StatelessWidget {
@@ -30,18 +31,11 @@ class PeriodPicker extends StatelessWidget {
       return;
     }
     final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2024),
-      lastDate: DateTime(now.year + 1, 12, 31),
-      initialDateRange: range,
-      helpText: 'Report period',
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: Theme.of(context).colorScheme.copyWith(primary: AppColors.primary),
-        ),
-        child: child!,
-      ),
+    final picked = await context.pickDateRange(
+      title: 'Report period',
+      initial: range,
+      first: DateTime(2024),
+      last: DateTime(now.year + 1, 12, 31),
     );
     if (picked != null) onChanged(Period.custom, picked);
   }

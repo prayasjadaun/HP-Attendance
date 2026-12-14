@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:provider/provider.dart';
@@ -20,6 +19,9 @@ import 'employees_screen.dart';
 import 'holidays_screen.dart';
 import 'leave_types_screen.dart';
 import 'server_sheet.dart';
+import '../widgets/pickers.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
+import '../widgets/app_action_sheet.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -79,20 +81,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _pickHalfDay() async {
-    final v = await showCupertinoModalPopup<double>(
-      context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: const Text('Half day if worked less than'),
-        actions: [
-          for (final h in [3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0])
-            CupertinoActionSheetAction(
-              isDefaultAction: _s?.halfDayHours == h,
-              onPressed: () => Navigator.pop(ctx, h),
-              child: Text('${Fmt.days(h)} hours'),
-            ),
-        ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-      ),
+    final v = await showAppActionSheet<double>(
+      context,
+      title: 'Half day rule',
+      message: 'Mark half day if worked less than',
+      options: [
+        for (final h in [3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0])
+          SheetOption(label: '${Fmt.days(h)} hours', value: h, selected: _s?.halfDayHours == h),
+      ],
     );
     if (v != null) _save({'half_day_hours': v.toString()});
   }
@@ -101,7 +97,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final s = _s;
-    return RefreshIndicator(
+    return RefreshIndicatorWrapper(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

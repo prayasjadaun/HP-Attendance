@@ -12,6 +12,7 @@ import '../theme/app_text_styles.dart';
 import '../widgets/common.dart';
 import 'employee_detail_screen.dart';
 import 'employee_form_screen.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
 
 /// Every employee including inactive ones (restore lives here).
 class EmployeesScreen extends StatefulWidget {
@@ -75,7 +76,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
       ),
       body: _loading
           ? const LoadingBlock()
-          : RefreshIndicator(
+          : RefreshIndicatorWrapper(
               onRefresh: _load,
               child: ListView(
                 padding: const EdgeInsets.all(AppSpacing.md),

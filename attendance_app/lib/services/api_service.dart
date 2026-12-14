@@ -241,6 +241,29 @@ class ApiService {
     (d) => Leave.fromJson(d),
   );
 
+  /// Same leave for many employees; each is checked and saved on its own.
+  /// With [dryRun] nothing is saved (per-employee preview).
+  Future<BulkLeaveResult> bulkLeave(
+    List<int> employeeIds,
+    int typeId,
+    DateTime start,
+    DateTime end,
+    bool half,
+    String reason, {
+    bool dryRun = false,
+  }) => _call(
+    () => _dio.post('/leaves/bulk/', data: {
+      'employees': employeeIds,
+      'leave_type': typeId,
+      'start_date': Fmt.apiDate(start),
+      'end_date': Fmt.apiDate(end),
+      'is_half_day': half,
+      'reason': reason,
+      'dry_run': dryRun,
+    }),
+    (d) => BulkLeaveResult(Map<String, dynamic>.from(d)),
+  );
+
   Future<Leave> cancelLeave(int id) => _call(() => _dio.post('/leaves/$id/cancel/'), (d) => Leave.fromJson(d));
 
   // ------------------------------------------------- holidays + settings

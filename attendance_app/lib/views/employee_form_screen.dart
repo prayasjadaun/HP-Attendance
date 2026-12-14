@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../services/api_service.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/pickers.dart';
 
 /// Add / edit an employee. Pops `true` when saved.
 class EmployeeFormScreen extends StatefulWidget {
@@ -86,11 +87,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             _field(_email, 'Email', Iconsax.sms_copy, type: TextInputType.emailAddress),
             InkWell(
               onTap: () async {
-                final d = await showDatePicker(
-                  context: context,
-                  initialDate: _joining ?? DateTime.now(),
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                final d = await context.pickDate(
+                  title: 'Joining date',
+                  initial: _joining ?? DateTime.now(),
+                  first: DateTime(2000),
+                  last: DateTime.now().add(const Duration(days: 365)),
                 );
                 if (d != null) setState(() => _joining = d);
               },

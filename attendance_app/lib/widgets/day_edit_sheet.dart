@@ -11,22 +11,47 @@ import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import 'common.dart';
+import 'pickers.dart';
 
 /// Correct any past day / today: present with times, absent, or clear.
 /// Full-day leaves are read-only here (cancel them from Leaves).
 /// Returns true when something changed.
 class DayEditSheet extends StatefulWidget {
-  const DayEditSheet({super.key, required this.employee, required this.day});
+  const DayEditSheet({super.key, required this.employee, required this.day, this.officeEnd});
   final Employee employee;
   final ReportDay day;
 
-  static Future<bool> show(BuildContext context, Employee employee, ReportDay day) async {
+  /// "HH:MM" used as the default punch-out for a past day with no record.
+  final String? officeEnd;
+
+  /// Loads [date]'s record for [employee] and opens the editor. Works for
+  /// any past date (add a missed day's times) or today.
+  static Future<bool> openFor(BuildContext context, Employee employee, DateTime date) async {
+    final d = DateUtils.dateOnly(date);
+    ReportDay? day;
+    String? officeEnd;
+    try {
+      final r = await ApiService.instance.employeeReport(employee.id, DateTimeRange(start: d, end: d));
+      officeEnd = r.office['office_end'];
+      for (final x in r.days) {
+        if (DateUtils.isSameDay(x.date, d)) day = x;
+      }
+    } on ApiException catch (e) {
+      if (context.mounted) context.showSnack(e.message, isError: true);
+      return false;
+    }
+    if (!context.mounted) return false;
+    day ??= ReportDay({'date': Fmt.apiDate(d), 'status': 'not_marked'});
+    return show(context, employee, day, officeEnd: officeEnd);
+  }
+
+  static Future<bool> show(BuildContext context, Employee employee, ReportDay day, {String? officeEnd}) async {
     final res = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
-      builder: (_) => DayEditSheet(employee: employee, day: day),
+      builder: (_) => DayEditSheet(employee: employee, day: day, officeEnd: officeEnd),
     );
     return res ?? false;
   }
@@ -38,7 +63,11 @@ class DayEditSheet extends StatefulWidget {
 class _DayEditSheetState extends State<DayEditSheet> {
   late String _mode = widget.day.status == 'absent' ? 'absent' : 'present';
   late TimeOfDay? _in = _parse(widget.day.punchIn) ?? const TimeOfDay(hour: 9, minute: 0);
-  late TimeOfDay? _out = _parse(widget.day.punchOut);
+  late TimeOfDay? _out = _parse(widget.day.punchOut) ??
+      // A past day being filled in from scratch: assume a full day.
+      (widget.day.punchIn == null && DateUtils.dateOnly(widget.day.date).isBefore(DateUtils.dateOnly(DateTime.now()))
+          ? (_parse(widget.officeEnd) ?? const TimeOfDay(hour: 18, minute: 0))
+          : null);
   late final _note = TextEditingController(text: widget.day.note);
   bool _saving = false;
 

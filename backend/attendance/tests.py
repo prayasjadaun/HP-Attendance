@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Attendance, Employee, Holiday
+from .models import Attendance, Employee, Holiday, Leave
 
 
 def aware(d, h, m):
@@ -166,6 +166,27 @@ class LeaveTests(TestCase):
         res = self.apply('2026-11-02', '2026-11-30')  # 25 working days > 11 left
         self.assertEqual(res.status_code, 400)
         self.assertIn('balance', res.data['detail'])
+
+    def test_bulk_leave_per_employee_results(self):
+        other = Employee.objects.create(emp_code='E2', name='Other', joining_date=date(2026, 1, 1))
+        self.assertEqual(self.apply('2026-12-24').status_code, 201)  # E1 already on leave
+        body = {
+            'employees': [self.emp.id, other.id],
+            'leave_type': self.cl.id,
+            'start_date': '2026-12-24',
+            'end_date': '2026-12-24',
+            'reason': 'Trip',
+        }
+        dry = self.client.post('/api/leaves/bulk/', {**body, 'dry_run': True}, format='json')
+        self.assertEqual(dry.status_code, 200, dry.data)
+        self.assertEqual((dry.data['ok_count'], dry.data['failed_count']), (1, 1))
+        self.assertFalse(Leave.objects.filter(employee=other).exists())
+        res = self.client.post('/api/leaves/bulk/', body, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        by_emp = {r['employee']: r for r in res.data['results']}
+        self.assertFalse(by_emp[self.emp.id]['ok'])
+        self.assertTrue(by_emp[other.id]['ok'])
+        self.assertEqual(Leave.objects.filter(employee=other).count(), 1)
 
     def test_cancel_restores_balance_and_days(self):
         leave_id = self.apply('2026-12-01', '2026-12-02').data['id']

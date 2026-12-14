@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -18,6 +17,8 @@ import '../widgets/common.dart';
 import '../widgets/period_picker.dart';
 import 'employee_detail_screen.dart';
 import 'pdf_preview_screen.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
+import '../widgets/app_action_sheet.dart';
 
 enum _Sort { name, late, absent, leave, hours, percent }
 
@@ -58,21 +59,25 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _pdf() async {
-    final detailed = await showCupertinoModalPopup<bool>(
-      context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: Text('PDF report  |  ${Fmt.range(_range)}'),
-        message: const Text('Summary has totals, late arrivals, leaves and holidays.'),
-        actions: [
-          CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('Summary only')),
-          CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, true), child: const Text('Summary + page per employee')),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          isDestructiveAction: true,
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancel'),
+    final detailed = await showAppActionSheet<bool>(
+      context,
+      title: 'PDF report',
+      message: Fmt.range(_range),
+      options: const [
+        SheetOption(
+          label: 'Summary only',
+          value: false,
+          subtitle: 'Totals, late arrivals, leaves and holidays',
+          icon: Iconsax.document_text_copy,
         ),
-      ),
+        SheetOption(
+          label: 'Summary + employee pages',
+          value: true,
+          subtitle: 'Adds a day-by-day page for every employee',
+          icon: Iconsax.document_copy_copy,
+          color: AppColors.leave,
+        ),
+      ],
     );
     if (detailed == null || !mounted) return;
     final range = _range;
@@ -132,8 +137,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final r = _report;
-    return RefreshIndicator(
-      color: AppColors.primary,
+    return RefreshIndicatorWrapper(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

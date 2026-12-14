@@ -9,6 +9,9 @@ import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/common.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/pickers.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
 
 class HolidaysScreen extends StatefulWidget {
   const HolidaysScreen({super.key});
@@ -42,35 +45,24 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
   }
 
   Future<void> _add() async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: DateTime(_year, DateTime.now().month, DateTime.now().day),
-      firstDate: DateTime(_year - 1),
-      lastDate: DateTime(_year + 1, 12, 31),
-      helpText: 'Holiday date',
+    final date = await context.pickDate(
+      title: 'Holiday date',
+      initial: DateTime(_year, DateTime.now().month, DateTime.now().day),
+      first: DateTime(_year - 1),
+      last: DateTime(_year + 1, 12, 31),
     );
     if (date == null || !mounted) return;
-    final name = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(DateFormat('EEE, dd MMM yyyy').format(date), style: AppTextStyles.title),
-        content: TextField(
-          controller: name,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'Holiday name, e.g. Diwali'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
-        ],
-      ),
+    final name = await promptText(
+      context,
+      title: 'Name this holiday',
+      message: DateFormat('EEE, dd MMM yyyy').format(date),
+      hint: 'e.g. Diwali',
+      confirmLabel: 'Add holiday',
+      icon: Iconsax.sun_1_copy,
     );
-    if (ok != true || name.text.trim().isEmpty) return;
+    if (name == null) return;
     try {
-      await _api.addHoliday(date, name.text.trim());
+      await _api.addHoliday(date, name);
       if (!mounted) return;
       context.showSnack('Holiday added');
       _year = date.year;
@@ -108,7 +100,7 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
         ),
         actions: [IconButton(onPressed: _add, icon: const Icon(Iconsax.add_copy))],
       ),
-      body: RefreshIndicator(
+      body: RefreshIndicatorWrapper(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),

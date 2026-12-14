@@ -521,6 +521,74 @@ class LeaveViewSet(viewsets.ReadOnlyModelViewSet):
             }
         )
 
+    @action(detail=False, methods=['post'])
+    def bulk(self, request):
+        """Same leave for many employees at once.
+
+        Body: employees=[ids], leave_type, start_date, end_date, is_half_day,
+        reason, dry_run. Each employee is checked and saved on its own, so one
+        employee's clash or low balance does not block the others. With
+        dry_run=true nothing is saved (preview for every employee).
+        """
+        data = request.data
+        ids = data.get('employees') or []
+        if not isinstance(ids, list) or not ids:
+            return _bad('Choose at least one employee.')
+        try:
+            ids = list(dict.fromkeys(int(i) for i in ids))
+        except (TypeError, ValueError):
+            return _bad('Invalid employee list.')
+        if len(ids) > 500:
+            return _bad('Too many employees in one request.')
+        lt = LeaveType.objects.filter(pk=data.get('leave_type')).first()
+        if lt is None:
+            return _bad('Choose a leave type.')
+        try:
+            start = date.fromisoformat(str(data.get('start_date', '')))
+            end = date.fromisoformat(str(data.get('end_date') or data.get('start_date')))
+        except ValueError:
+            return _bad('Dates must be YYYY-MM-DD.')
+        half = str(data.get('is_half_day', '')).lower() in ('true', '1')
+        dry_run = str(data.get('dry_run', '')).lower() in ('true', '1')
+        reason = (data.get('reason') or '').strip()
+
+        employees = {e.pk: e for e in Employee.objects.filter(pk__in=ids, is_active=True)}
+        results = []
+        for emp_id in ids:
+            emp = employees.get(emp_id)
+            row = {'employee': emp_id, 'name': emp.name if emp else '', 'emp_code': emp.emp_code if emp else ''}
+            if emp is None:
+                results.append({**row, 'ok': False, 'error': 'Employee not found or inactive.'})
+                continue
+            try:
+                if dry_run:
+                    info = leave_rules.preview(emp, lt, start, end, half)
+                    days = info['days']
+                    remaining = info['remaining_after']
+                    leave_id = None
+                else:
+                    leave = leave_rules.create_leave(emp, lt, start, end, half, reason, request.user)
+                    days = leave.days
+                    remaining = None
+                    leave_id = leave.pk
+            except leave_rules.LeaveError as e:
+                results.append({**row, 'ok': False, 'error': str(e)})
+                continue
+            results.append(
+                {
+                    **row,
+                    'ok': True,
+                    'days': float(days),
+                    'remaining_after': None if remaining is None else float(remaining),
+                    'leave': leave_id,
+                }
+            )
+        ok = sum(1 for r in results if r['ok'])
+        return Response(
+            {'dry_run': dry_run, 'ok_count': ok, 'failed_count': len(results) - ok, 'results': results},
+            status=status.HTTP_200_OK if dry_run or ok == 0 else status.HTTP_201_CREATED,
+        )
+
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         leave = self.get_object()

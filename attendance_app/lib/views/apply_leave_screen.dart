@@ -6,6 +6,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../core/formatters.dart';
+import '../core/haptics.dart';
 import '../core/ui.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -13,10 +14,14 @@ import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/leave_widgets.dart';
+import '../widgets/pickers.dart';
 
-/// Admin records a leave for an employee. Pops `true` when saved.
+/// Admin records a leave for one or many employees. Pops `true` when saved.
+/// With one employee it shows that person's balances; with several it uses
+/// the bulk endpoint and previews every employee separately.
 class ApplyLeaveScreen extends StatefulWidget {
   const ApplyLeaveScreen({super.key, this.employee, this.initialDate});
   final Employee? employee;
@@ -30,8 +35,10 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   final _api = ApiService.instance;
   final _reason = TextEditingController();
 
-  Employee? _employee;
+  List<Employee> _employees = [];
   List<LeaveBalance> _balances = [];
+  List<LeaveType> _types = [];
+  BulkLeaveResult? _bulk;
   int? _typeId;
   bool _halfDay = false;
   late DateTime _start = DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
@@ -44,11 +51,16 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   bool _loadingBalances = false;
   Timer? _debounce;
 
+  Employee? get _employee => _employees.length == 1 ? _employees.first : null;
+  bool get _multi => _employees.length > 1;
+
   @override
   void initState() {
     super.initState();
-    _employee = widget.employee;
-    if (_employee != null) _loadBalances();
+    if (widget.employee != null) {
+      _employees = [widget.employee!];
+      _loadBalances();
+    }
   }
 
   @override
@@ -57,11 +69,18 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     super.dispose();
   }
 
+  /// Single employee: their balances. Several: the active leave types.
   Future<void> _loadBalances() async {
+    if (_employees.isEmpty) return;
     setState(() => _loadingBalances = true);
     try {
-      _balances = await _api.leaveBalance(_employee!.id, _start.year);
-      if (_typeId == null && _balances.isNotEmpty) _typeId = _balances.first.typeId;
+      if (_multi) {
+        if (_types.isEmpty) _types = (await _api.leaveTypes()).where((t) => t.isActive).toList();
+        if (_types.every((t) => t.id != _typeId)) _typeId = _types.isEmpty ? null : _types.first.id;
+      } else {
+        _balances = await _api.leaveBalance(_employee!.id, _start.year);
+        if (_balances.every((b) => b.typeId != _typeId)) _typeId = _balances.isEmpty ? null : _balances.first.typeId;
+      }
     } on ApiException catch (e) {
       if (mounted) context.showSnack(e.message, isError: true);
     }
@@ -75,13 +94,21 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   }
 
   Future<void> _runPreview() async {
-    if (_employee == null || _typeId == null) return;
+    if (_employees.isEmpty || _typeId == null) return;
     setState(() => _previewing = true);
+    final end = _halfDay ? _start : _end;
     try {
-      _preview = await _api.previewLeave(_employee!.id, _typeId!, _start, _halfDay ? _start : _end, _halfDay);
+      if (_multi) {
+        _preview = null;
+        _bulk = await _api.bulkLeave(_employees.map((e) => e.id).toList(), _typeId!, _start, end, _halfDay, '', dryRun: true);
+      } else {
+        _bulk = null;
+        _preview = await _api.previewLeave(_employee!.id, _typeId!, _start, end, _halfDay);
+      }
       _previewError = null;
     } on ApiException catch (e) {
       _preview = null;
+      _bulk = null;
       _previewError = e.message;
     }
     if (mounted) setState(() => _previewing = false);
@@ -90,30 +117,31 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   Future<void> _pickEmployee() async {
     final list = await _api.employees();
     if (!mounted) return;
-    final picked = await showModalBottomSheet<Employee>(
+    final picked = await showModalBottomSheet<List<Employee>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
-      builder: (_) => _EmployeePicker(employees: list),
+      builder: (_) => _EmployeePicker(employees: list, selected: {for (final e in _employees) e.id}),
     );
-    if (picked != null) {
-      setState(() {
-        _employee = picked;
-        _balances = [];
-        _typeId = null;
-      });
-      _loadBalances();
-    }
+    if (picked == null || picked.isEmpty) return;
+    setState(() {
+      _employees = picked;
+      _balances = [];
+      _preview = null;
+      _bulk = null;
+      _previewError = null;
+    });
+    _loadBalances();
   }
 
   Future<void> _pickDate(bool isStart) async {
     final initial = isStart ? _start : _end;
-    final d = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(DateTime.now().year - 1),
-      lastDate: DateTime(DateTime.now().year + 1, 12, 31),
+    final d = await context.pickDate(
+      title: isStart ? 'Leave from' : 'Leave until',
+      initial: initial,
+      first: DateTime(DateTime.now().year - 1),
+      last: DateTime(DateTime.now().year + 1, 12, 31),
     );
     if (d == null) return;
     final yearChanged = d.year != _start.year;
@@ -130,7 +158,8 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   }
 
   Future<void> _save() async {
-    if (_employee == null || _typeId == null) return;
+    if (_employees.isEmpty || _typeId == null) return;
+    if (_multi) return _saveBulk();
     setState(() => _saving = true);
     try {
       await _api.applyLeave(_employee!.id, _typeId!, _start, _halfDay ? _start : _end, _halfDay, _reason.text.trim());
@@ -143,53 +172,89 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
     if (mounted) setState(() => _saving = false);
   }
 
+  Future<void> _saveBulk() async {
+    setState(() => _saving = true);
+    try {
+      final r = await _api.bulkLeave(
+        _employees.map((e) => e.id).toList(),
+        _typeId!,
+        _start,
+        _halfDay ? _start : _end,
+        _halfDay,
+        _reason.text.trim(),
+      );
+      if (!mounted) return;
+      if (r.okCount == 0) {
+        setState(() {
+          _bulk = r;
+          _saving = false;
+        });
+        context.showSnack('No leave was added. See the list for reasons.', isError: true);
+        return;
+      }
+      if (r.failedCount > 0) {
+        await showAppDialog<void>(
+          context,
+          dialog: AppDialog<void>(
+            title: 'Added for ${r.okCount} of ${r.results.length}',
+            message: '${r.failedCount} employee${r.failedCount == 1 ? ' was' : 's were'} skipped:',
+            icon: Iconsax.warning_2_copy,
+            tone: DialogTone.warning,
+            content: _BulkRows(rows: r.results.where((x) => !x.ok).toList()),
+            actions: const [DialogAction(label: 'Done', primary: true)],
+          ),
+        );
+      } else {
+        context.showSnack('Leave added for ${r.okCount} employees');
+      }
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) context.showSnack(e.message, isError: true);
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  String get _saveLabel {
+    if (_multi) {
+      final b = _bulk;
+      if (b == null || b.days == null) return 'Add leave';
+      return 'Add ${Fmt.days(b.days!)} day leave for ${b.okCount}';
+    }
+    return _preview == null ? 'Add leave' : 'Add ${Fmt.days(_preview!.days)} day leave';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final canSave = _employee != null && _typeId != null && _preview != null && !_previewing && !_saving;
+    final ready = _multi ? (_bulk?.okCount ?? 0) > 0 : _preview != null;
+    final canSave = _employees.isNotEmpty && _typeId != null && ready && !_previewing && !_saving;
     return Scaffold(
       appBar: AppBar(title: const Text('Add leave')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 140),
         children: [
-          const SectionLabel('Employee'),
-          AppCard(
-            onTap: widget.employee == null ? _pickEmployee : null,
-            padding: const EdgeInsets.all(12),
-            child: _employee == null
-                ? Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
-                        child: const Icon(Iconsax.user_search_copy, color: AppColors.primary, size: 20),
-                      ),
-                      14.hGap,
-                      Expanded(child: Text('Choose employee', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700))),
-                      const Icon(Icons.chevron_right_rounded, color: AppColors.weeklyOff),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      EmployeeAvatar(_employee!, size: 42),
-                      14.hGap,
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(_employee!.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
-                            Text(_employee!.empCode, style: AppTextStyles.caption),
-                          ],
-                        ),
-                      ),
-                      if (widget.employee == null) Text('Change', style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-          ),
-          if (_employee != null) ...[
-            SectionLabel('Leave type  |  ${_start.year} balance'),
-            if (_loadingBalances && _balances.isEmpty)
+          SectionLabel(_multi ? 'Employees  |  ${_employees.length} selected' : 'Employee'),
+          _employeeCard(),
+          if (_employees.isNotEmpty) ...[
+            SectionLabel(_multi ? 'Leave type' : 'Leave type  |  ${_start.year} balance'),
+            if (_loadingBalances && _balances.isEmpty && _types.isEmpty)
               const LoadingBlock(height: 110)
+            else if (_multi)
+              SizedBox(
+                height: 96,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _types.length,
+                  separatorBuilder: (_, _) => 8.hGap,
+                  itemBuilder: (_, i) => _TypeCard(
+                    type: _types[i],
+                    selected: _types[i].id == _typeId,
+                    onTap: () {
+                      setState(() => _typeId = _types[i].id);
+                      _schedulePreview();
+                    },
+                  ),
+                ),
+              )
             else
               SizedBox(
                 height: 118,
@@ -234,6 +299,10 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
             ),
             12.vGap,
             _previewBox(),
+            if (_multi && _bulk != null) ...[
+              8.vGap,
+              AppCard(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), child: _BulkRows(rows: _bulk!.results)),
+            ],
             const SectionLabel('Reason'),
             TextField(
               controller: _reason,
@@ -251,8 +320,76 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           onPressed: canSave ? _save : null,
           child: _saving
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text(_preview == null ? 'Add leave' : 'Add ${Fmt.days(_preview!.days)} day leave'),
+              : Text(_saveLabel),
         ),
+      ),
+    );
+  }
+
+  Widget _employeeCard() {
+    final locked = widget.employee != null;
+    final Widget leading;
+    final String title;
+    final String subtitle;
+    if (_employees.isEmpty) {
+      leading = Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(13)),
+        child: const Icon(Iconsax.people_copy, color: AppColors.primary, size: 20),
+      );
+      title = 'Choose employees';
+      subtitle = 'Pick one or select many for the same leave';
+    } else if (_multi) {
+      final shown = _employees.take(3).toList();
+      leading = SizedBox(
+        width: 42.0 + (shown.length - 1) * 18,
+        height: 42,
+        child: Stack(
+          children: [
+            for (var i = 0; i < shown.length; i++)
+              Positioned(
+                left: i * 18.0,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.surface, width: 2),
+                  ),
+                  child: EmployeeAvatar(shown[i], size: 38),
+                ),
+              ),
+          ],
+        ),
+      );
+      title = '${_employees.length} employees';
+      subtitle = _employees.map((e) => e.name.split(' ').first).join(', ');
+    } else {
+      leading = EmployeeAvatar(_employee!, size: 42);
+      title = _employee!.name;
+      subtitle = _employee!.empCode;
+    }
+    return AppCard(
+      onTap: locked ? null : _pickEmployee,
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          leading,
+          14.hGap,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.caption),
+              ],
+            ),
+          ),
+          if (!locked)
+            Text(
+              _employees.isEmpty ? 'Select' : 'Change',
+              style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+            ),
+        ],
       ),
     );
   }
@@ -289,6 +426,15 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       color = AppColors.error;
       icon = Iconsax.danger_copy;
       text = _previewError!;
+    } else if (_multi && _bulk != null) {
+      final b = _bulk!;
+      final ok = b.okCount;
+      color = b.failedCount == 0 ? AppColors.success : (ok == 0 ? AppColors.error : AppColors.warning);
+      icon = b.failedCount == 0 ? Iconsax.tick_circle_copy : Iconsax.warning_2_copy;
+      final days = b.days == null ? '' : '${_halfDay ? 'Half day (0.5)' : '${Fmt.days(b.days!)} working day${b.days == 1 ? '' : 's'}'} each  |  ';
+      text = b.failedCount == 0
+          ? '${days}Ready for all $ok employees'
+          : '$days$ok ready, ${b.failedCount} will be skipped';
     } else if (_preview != null) {
       color = AppColors.success;
       icon = Iconsax.tick_circle_copy;
@@ -314,9 +460,105 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   }
 }
 
+class _TypeCard extends StatelessWidget {
+  const _TypeCard({required this.type, required this.selected, required this.onTap});
+  final LeaveType type;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = leaveColor(type.code);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: 132,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.ink : AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: selected ? AppColors.ink : AppColors.border, width: selected ? 1.5 : 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Tag(type.code, color: color, filled: selected),
+                const Spacer(),
+                if (!type.isPaid) Text('Unpaid', style: AppTextStyles.caption.copyWith(fontSize: 9.5, color: selected ? AppColors.inkMuted : null)),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              type.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, color: selected ? Colors.white : AppColors.textPrimary),
+            ),
+            Text(
+              type.quota == null ? 'No limit' : '${Fmt.days(type.quota!)} / year',
+              style: AppTextStyles.caption.copyWith(fontSize: 11, color: selected ? AppColors.inkMuted : null),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Per-employee outcome of a bulk leave (preview or save).
+class _BulkRows extends StatelessWidget {
+  const _BulkRows({required this.rows});
+  final List<BulkLeaveRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (final r in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    r.ok ? Iconsax.tick_circle_copy : Iconsax.close_circle_copy,
+                    size: 17,
+                    color: r.ok ? AppColors.success : AppColors.error,
+                  ),
+                ),
+                10.hGap,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(r.name, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      Text(
+                        r.ok
+                            ? (r.remainingAfter == null ? 'OK' : '${Fmt.days(r.remainingAfter!)} left after this')
+                            : (r.error ?? 'Cannot add'),
+                        style: AppTextStyles.caption.copyWith(fontSize: 11.5, color: r.ok ? null : AppColors.error),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Multi-select employee list. Pops the chosen employees.
 class _EmployeePicker extends StatefulWidget {
-  const _EmployeePicker({required this.employees});
+  const _EmployeePicker({required this.employees, required this.selected});
   final List<Employee> employees;
+  final Set<int> selected;
 
   @override
   State<_EmployeePicker> createState() => _EmployeePickerState();
@@ -324,14 +566,21 @@ class _EmployeePicker extends StatefulWidget {
 
 class _EmployeePickerState extends State<_EmployeePicker> {
   String _q = '';
+  late final Set<int> _sel = {...widget.selected};
+
+  void _toggle(Employee e) {
+    AppHaptics.selection();
+    setState(() => _sel.contains(e.id) ? _sel.remove(e.id) : _sel.add(e.id));
+  }
 
   @override
   Widget build(BuildContext context) {
     final q = _q.toLowerCase();
     final list = widget.employees.where((e) => e.name.toLowerCase().contains(q) || e.empCode.toLowerCase().contains(q)).toList();
+    final allShown = list.isNotEmpty && list.every((e) => _sel.contains(e.id));
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.75,
+      initialChildSize: 0.8,
       maxChildSize: 0.92,
       builder: (context, controller) => Padding(
         padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 0),
@@ -339,8 +588,25 @@ class _EmployeePickerState extends State<_EmployeePicker> {
           children: [
             const SheetGrabber(),
             12.vGap,
+            Row(
+              children: [
+                Expanded(child: Text('Select employees', style: AppTextStyles.heading.copyWith(fontSize: 19))),
+                TextButton(
+                  onPressed: list.isEmpty
+                      ? null
+                      : () => setState(() {
+                          if (allShown) {
+                            _sel.removeAll(list.map((e) => e.id));
+                          } else {
+                            _sel.addAll(list.map((e) => e.id));
+                          }
+                        }),
+                  child: Text(allShown ? 'Clear all' : 'Select all'),
+                ),
+              ],
+            ),
+            8.vGap,
             TextField(
-              autofocus: true,
               onChanged: (v) => setState(() => _q = v),
               decoration: const InputDecoration(hintText: 'Search employee', prefixIcon: Icon(Iconsax.search_normal_1_copy, size: 19)),
             ),
@@ -348,12 +614,13 @@ class _EmployeePickerState extends State<_EmployeePicker> {
             Expanded(
               child: ListView(
                 controller: controller,
+                padding: EdgeInsets.zero,
                 children: [
                   GroupedList(
                     children: [
                       for (final e in list)
                         InkWell(
-                          onTap: () => Navigator.pop(context, e),
+                          onTap: () => _toggle(e),
                           child: Padding(
                             padding: const EdgeInsets.all(12),
                             child: Row(
@@ -369,6 +636,7 @@ class _EmployeePickerState extends State<_EmployeePicker> {
                                     ],
                                   ),
                                 ),
+                                _Check(on: _sel.contains(e.id)),
                               ],
                             ),
                           ),
@@ -379,9 +647,39 @@ class _EmployeePickerState extends State<_EmployeePicker> {
                 ],
               ),
             ),
+            Padding(
+              padding: EdgeInsets.only(top: 8, bottom: MediaQuery.paddingOf(context).bottom + 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _sel.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, widget.employees.where((e) => _sel.contains(e.id)).toList()),
+                  child: Text(_sel.isEmpty ? 'Select employees' : 'Done  |  ${_sel.length} selected'),
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+class _Check extends StatelessWidget {
+  const _Check({required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 140),
+    width: 24,
+    height: 24,
+    decoration: BoxDecoration(
+      color: on ? AppColors.primary : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: on ? AppColors.primary : AppColors.border, width: 1.6),
+    ),
+    child: on ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+  );
 }

@@ -13,8 +13,11 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/day_edit_sheet.dart';
 import 'employee_detail_screen.dart';
 import 'employee_form_screen.dart';
+import '../widgets/pickers.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -27,21 +30,42 @@ class _TodayScreenState extends State<TodayScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => context.read<DashboardProvider>().load());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => context.read<DashboardProvider>().load(),
+    );
   }
 
   Future<void> _pickDate(DashboardProvider p) async {
-    final d = await showDatePicker(context: context, initialDate: p.date, firstDate: DateTime(2024), lastDate: DateTime.now());
+    final d = await context.pickDate(
+      title: 'Show attendance for',
+      initial: p.date,
+      first: DateTime(2024),
+      last: DateTime.now(),
+      confirmLabel: 'Show day',
+    );
     if (d != null) p.load(day: d);
   }
 
   Future<void> _open(Employee e) async {
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: e)));
-    if (mounted) context.read<DashboardProvider>().load();
+    final p = context.read<DashboardProvider>();
+    // Past date: add / correct that day's times right here.
+    if (!DateUtils.isSameDay(p.date, DateTime.now())) {
+      final changed = await DayEditSheet.openFor(context, e, p.date);
+      if (changed && mounted) p.load(day: p.date);
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: e)),
+    );
+    if (mounted) p.load();
   }
 
   Future<void> _add() async {
-    final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const EmployeeFormScreen()));
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const EmployeeFormScreen()),
+    );
     if (saved == true && mounted) context.read<DashboardProvider>().load();
   }
 
@@ -52,21 +76,29 @@ class _TodayScreenState extends State<TodayScreen> {
     final items = p.visible;
     final isToday = DateUtils.isSameDay(p.date, DateTime.now());
 
-    return RefreshIndicator(
-      color: AppColors.primary,
+    return RefreshIndicatorWrapper(
       onRefresh: () => p.load(),
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(
             child: PageHeader(
-              subtitle: isToday ? '${Fmt.greeting()}  |  ${Fmt.shortDay(p.date)}' : Fmt.day(p.date),
+              subtitle: isToday
+                  ? '${Fmt.greeting()}  |  ${Fmt.shortDay(p.date)}'
+                  : Fmt.day(p.date),
               title: isToday ? 'Today' : 'Attendance',
               trailing: Row(
                 children: [
-                  CircleAction(icon: Iconsax.calendar_1_copy, onTap: () => _pickDate(p)),
+                  CircleAction(
+                    icon: Iconsax.calendar_1_copy,
+                    onTap: () => _pickDate(p),
+                  ),
                   8.hGap,
-                  CircleAction(icon: Iconsax.user_add_copy, onTap: _add, dark: true),
+                  CircleAction(
+                    icon: Iconsax.user_add_copy,
+                    onTap: _add,
+                    dark: true,
+                  ),
                 ],
               ),
             ),
@@ -76,11 +108,16 @@ class _TodayScreenState extends State<TodayScreen> {
             sliver: SliverList.list(
               children: [
                 _Hero(provider: p),
-                if (data != null && (data.holiday != null || data.isWeeklyOff)) ...[
+                if (data != null &&
+                    (data.holiday != null || data.isWeeklyOff)) ...[
                   12.vGap,
                   _Banner(
-                    icon: data.holiday != null ? Iconsax.gift_copy : Iconsax.coffee_copy,
-                    color: data.holiday != null ? AppColors.holiday : AppColors.textSecondary,
+                    icon: data.holiday != null
+                        ? Iconsax.gift_copy
+                        : Iconsax.coffee_copy,
+                    color: data.holiday != null
+                        ? AppColors.holiday
+                        : AppColors.textSecondary,
                     text: data.holiday != null
                         ? '${data.holiday} - holiday. Anyone punched in is extra work.'
                         : 'Weekly off. Anyone punched in is extra work.',
@@ -108,16 +145,28 @@ class _TodayScreenState extends State<TodayScreen> {
                 icon: Iconsax.wifi_square_copy,
                 title: 'Could not load',
                 message: p.error,
-                action: OutlinedButton(onPressed: () => p.load(), child: const Text('Retry')),
+                action: OutlinedButton(
+                  onPressed: () => p.load(),
+                  child: const Text('Retry'),
+                ),
               ),
             )
           else if (items.isEmpty)
             SliverToBoxAdapter(
               child: EmptyState(
                 icon: Iconsax.people_copy,
-                title: (data?.items.isEmpty ?? true) ? 'No employees yet' : 'Nobody here',
-                message: (data?.items.isEmpty ?? true) ? 'Add your team to start marking attendance.' : 'No employee matches this filter.',
-                action: (data?.items.isEmpty ?? true) ? ElevatedButton(onPressed: _add, child: const Text('Add employee')) : null,
+                title: (data?.items.isEmpty ?? true)
+                    ? 'No employees yet'
+                    : 'Nobody here',
+                message: (data?.items.isEmpty ?? true)
+                    ? 'Add your team to start marking attendance.'
+                    : 'No employee matches this filter.',
+                action: (data?.items.isEmpty ?? true)
+                    ? ElevatedButton(
+                        onPressed: _add,
+                        child: const Text('Add employee'),
+                      )
+                    : null,
               ),
             )
           else
@@ -126,12 +175,19 @@ class _TodayScreenState extends State<TodayScreen> {
               sliver: SliverToBoxAdapter(
                 child: GroupedList(
                   children: [
-                    for (final it in items) _EmployeeRow(item: it, isToday: data!.isToday, onTap: () => _open(it.employee)),
+                    for (final it in items)
+                      _EmployeeRow(
+                        item: it,
+                        isToday: data!.isToday,
+                        onTap: () => _open(it.employee),
+                      ),
                   ],
                 ),
               ),
             ),
-          SliverToBoxAdapter(child: SizedBox(height: AppBottomNav.contentInset(context))),
+          SliverToBoxAdapter(
+            child: SizedBox(height: AppBottomNav.contentInset(context)),
+          ),
         ],
       ),
     );
@@ -159,7 +215,10 @@ class _Hero extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: AppColors.ink, borderRadius: BorderRadius.circular(AppRadius.xl)),
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -170,20 +229,39 @@ class _Hero extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('PRESENT', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
+                    Text(
+                      'PRESENT',
+                      style: AppTextStyles.overline.copyWith(
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
                     4.vGap,
                     RichText(
                       text: TextSpan(
                         children: [
-                          TextSpan(text: '$present', style: AppTextStyles.largeTitle.copyWith(color: Colors.white, fontSize: 44, height: 1)),
-                          TextSpan(text: ' / $total', style: AppTextStyles.heading.copyWith(color: AppColors.inkMuted)),
+                          TextSpan(
+                            text: '$present',
+                            style: AppTextStyles.largeTitle.copyWith(
+                              color: Colors.white,
+                              fontSize: 44,
+                              height: 1,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' / $total',
+                            style: AppTextStyles.heading.copyWith(
+                              color: AppColors.inkMuted,
+                            ),
+                          ),
                         ],
                       ),
                     ),
                     6.vGap,
                     Text(
                       '${s['in_office'] ?? 0} in office  |  ${s['punched_out'] ?? 0} left',
-                      style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted),
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.inkMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -204,7 +282,10 @@ class _Hero extends StatelessWidget {
                           if (count > 0)
                             Expanded(
                               flex: count,
-                              child: Container(margin: const EdgeInsets.only(right: 2), color: color),
+                              child: Container(
+                                margin: const EdgeInsets.only(right: 2),
+                                color: color,
+                              ),
                             ),
                       ],
                     ),
@@ -219,9 +300,24 @@ class _Hero extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(width: 7, height: 7, decoration: BoxDecoration(color: color == AppColors.inkRaised ? AppColors.inkMuted : color, shape: BoxShape.circle)),
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: color == AppColors.inkRaised
+                            ? AppColors.inkMuted
+                            : color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
                     5.hGap,
-                    Text('$label $count', style: AppTextStyles.caption.copyWith(color: Colors.white70, fontSize: 11.5)),
+                    Text(
+                      '$label $count',
+                      style: AppTextStyles.caption.copyWith(
+                        color: Colors.white70,
+                        fontSize: 11.5,
+                      ),
+                    ),
                   ],
                 ),
             ],
@@ -230,20 +326,33 @@ class _Hero extends StatelessWidget {
             14.vGap,
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(color: AppColors.inkRaised, borderRadius: BorderRadius.circular(AppRadius.sm)),
+              decoration: BoxDecoration(
+                color: AppColors.inkRaised,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
               child: Row(
                 children: [
-                  const Icon(Iconsax.clock_copy, size: 15, color: AppColors.inkMuted),
+                  const Icon(
+                    Iconsax.clock_copy,
+                    size: 15,
+                    color: AppColors.inkMuted,
+                  ),
                   8.hGap,
                   Expanded(
                     child: Text(
                       '${Fmt.hhmm(data.office.short(data.office.officeStart))} - ${Fmt.hhmm(data.office.short(data.office.officeEnd))}',
-                      style: AppTextStyles.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                      style: AppTextStyles.caption.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   Text(
                     'Late after ${Fmt.hhmm(data.office.short(data.office.graceUntil))}',
-                    style: AppTextStyles.caption.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600),
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.warning,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
@@ -263,7 +372,10 @@ class _LiveClock extends StatefulWidget {
 }
 
 class _LiveClockState extends State<_LiveClock> {
-  late final Timer _t = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  late final Timer _t = Timer.periodic(
+    const Duration(seconds: 1),
+    (_) => setState(() {}),
+  );
 
   @override
   void dispose() {
@@ -280,11 +392,18 @@ class _LiveClockState extends State<_LiveClock> {
       children: [
         Text(
           '$h:${now.minute.toString().padLeft(2, '0')}',
-          style: AppTextStyles.number.copyWith(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+          style: AppTextStyles.number.copyWith(
+            color: Colors.white,
+            fontSize: 26,
+            fontWeight: FontWeight.w800,
+          ),
         ),
         Text(
           '${now.second.toString().padLeft(2, '0')}s  ${now.hour < 12 ? 'AM' : 'PM'}',
-          style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted, fontFeatures: const [FontFeature.tabularFigures()]),
+          style: AppTextStyles.caption.copyWith(
+            color: AppColors.inkMuted,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ],
     );
@@ -300,12 +419,23 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.md)),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+    ),
     child: Row(
       children: [
         Icon(icon, color: color, size: 19),
         AppSpacing.sm.hGap,
-        Expanded(child: Text(text, style: AppTextStyles.caption.copyWith(color: color, fontWeight: FontWeight.w600))),
+        Expanded(
+          child: Text(
+            text,
+            style: AppTextStyles.caption.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
       ],
     ),
   );
@@ -318,27 +448,50 @@ class _Filters extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = provider.data!.stats;
-    Widget chip(EmployeeFilter f, int value, String label, Color color) => Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: FilterChipTile(
-        value: '$value',
-        label: label,
-        color: color,
-        selected: provider.filter == f,
-        onTap: () => provider.setFilter(provider.filter == f ? EmployeeFilter.all : f),
-      ),
-    );
+    Widget chip(EmployeeFilter f, int value, String label, Color color) =>
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: FilterChipTile(
+            value: '$value',
+            label: label,
+            color: color,
+            selected: provider.filter == f,
+            onTap: () => provider.setFilter(
+              provider.filter == f ? EmployeeFilter.all : f,
+            ),
+          ),
+        );
     return SizedBox(
       height: 38,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
           chip(EmployeeFilter.all, s['total'] ?? 0, 'All', AppColors.primary),
-          chip(EmployeeFilter.notMarked, s['not_marked'] ?? 0, 'Pending', AppColors.notMarked),
-          chip(EmployeeFilter.inOffice, s['in_office'] ?? 0, 'In office', AppColors.success),
+          chip(
+            EmployeeFilter.notMarked,
+            s['not_marked'] ?? 0,
+            'Pending',
+            AppColors.notMarked,
+          ),
+          chip(
+            EmployeeFilter.inOffice,
+            s['in_office'] ?? 0,
+            'In office',
+            AppColors.success,
+          ),
           chip(EmployeeFilter.late, s['late'] ?? 0, 'Late', AppColors.late),
-          chip(EmployeeFilter.punchedOut, s['punched_out'] ?? 0, 'Left', AppColors.primary),
-          chip(EmployeeFilter.away, (s['leave'] ?? 0) + (s['absent'] ?? 0), 'Away', AppColors.leave),
+          chip(
+            EmployeeFilter.punchedOut,
+            s['punched_out'] ?? 0,
+            'Left',
+            AppColors.primary,
+          ),
+          chip(
+            EmployeeFilter.away,
+            (s['leave'] ?? 0) + (s['absent'] ?? 0),
+            'Away',
+            AppColors.leave,
+          ),
         ],
       ),
     );
@@ -346,7 +499,11 @@ class _Filters extends StatelessWidget {
 }
 
 class _EmployeeRow extends StatelessWidget {
-  const _EmployeeRow({required this.item, required this.isToday, required this.onTap});
+  const _EmployeeRow({
+    required this.item,
+    required this.isToday,
+    required this.onTap,
+  });
   final DashboardItem item;
   final bool isToday;
   final VoidCallback onTap;
@@ -361,16 +518,25 @@ class _EmployeeRow extends StatelessWidget {
     Widget trailing;
     if (a == null) {
       status = 'not_marked';
-      line = isToday ? 'Not punched in' : 'No record';
-      trailing = isToday
-          ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(AppRadius.pill)),
-              child: Text('Punch in', style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w800)),
-            )
-          : const StatusPill('not_marked', dense: true);
+      line = isToday ? 'Not punched in' : 'No record  |  tap to add time';
+      trailing = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: AppColors.primarySoft,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+        child: Text(
+          isToday ? 'Punch in' : 'Add time',
+          style: AppTextStyles.caption.copyWith(
+            color: AppColors.primary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      );
     } else if (a.isPresent) {
-      status = a.isInOffice && isToday ? (a.isLate ? 'late' : 'in_office') : a.status;
+      status = a.isInOffice && isToday
+          ? (a.isLate ? 'late' : 'in_office')
+          : a.status;
       line = a.isInOffice
           ? (a.isLate ? 'Late by ${Fmt.minutes(a.lateMinutes)}' : 'On time')
           : 'Worked ${Fmt.minutes(a.workedMinutes)}';
@@ -384,7 +550,10 @@ class _EmployeeRow extends StatelessWidget {
           ),
           Text(
             a.isInOffice ? 'IN' : 'OUT',
-            style: AppTextStyles.overline.copyWith(fontSize: 9.5, color: a.isInOffice ? AppColors.success : AppColors.textSecondary),
+            style: AppTextStyles.overline.copyWith(
+              fontSize: 9.5,
+              color: a.isInOffice ? AppColors.success : AppColors.textSecondary,
+            ),
           ),
         ],
       );
@@ -400,19 +569,35 @@ class _EmployeeRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
-            EmployeeAvatar(e, size: 42, dot: a == null ? null : StatusStyle.of(status).color),
+            EmployeeAvatar(
+              e,
+              size: 42,
+              dot: a == null ? null : StatusStyle.of(status).color,
+            ),
             14.hGap,
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    e.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   2.vGap,
                   Text(
                     line,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption.copyWith(fontSize: 11.5, color: StatusStyle.of(status).color == AppColors.notMarked ? AppColors.textSecondary : StatusStyle.of(status).color),
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 11.5,
+                      color: StatusStyle.of(status).color == AppColors.notMarked
+                          ? AppColors.textSecondary
+                          : StatusStyle.of(status).color,
+                    ),
                   ),
                 ],
               ),

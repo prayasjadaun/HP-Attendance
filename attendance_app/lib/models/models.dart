@@ -433,3 +433,31 @@ class LeavePreview {
   double? get remainingAfter => (raw['remaining_after'] as num?)?.toDouble();
   int get dateCount => (raw['dates'] as List).length;
 }
+
+class BulkLeaveRow {
+  BulkLeaveRow(this.raw);
+  final Map<String, dynamic> raw;
+  int get employeeId => raw['employee'];
+  String get name => raw['name'] ?? '';
+  String get empCode => raw['emp_code'] ?? '';
+  bool get ok => raw['ok'] == true;
+  String? get error => raw['error'];
+  double get days => _d(raw['days']);
+  double? get remainingAfter => (raw['remaining_after'] as num?)?.toDouble();
+}
+
+class BulkLeaveResult {
+  BulkLeaveResult(this.raw);
+  final Map<String, dynamic> raw;
+  int get okCount => raw['ok_count'] ?? 0;
+  int get failedCount => raw['failed_count'] ?? 0;
+  List<BulkLeaveRow> get results => (raw['results'] as List).map((e) => BulkLeaveRow(Map<String, dynamic>.from(e))).toList();
+
+  /// Working days of the leave (same dates for everyone).
+  double? get days {
+    for (final r in results) {
+      if (r.ok) return r.days;
+    }
+    return null;
+  }
+}

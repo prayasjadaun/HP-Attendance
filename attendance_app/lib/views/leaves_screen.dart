@@ -16,6 +16,8 @@ import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
 import '../widgets/leave_widgets.dart';
 import 'apply_leave_screen.dart';
+import '../widgets/refresh_indicator_wrapper.dart';
+import '../widgets/app_action_sheet.dart';
 
 enum _View { upcoming, past, cancelled }
 
@@ -96,8 +98,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
       groups.putIfAbsent(DateFormat('MMMM yyyy').format(l.start), () => []).add(l);
     }
 
-    return RefreshIndicator(
-      color: AppColors.primary,
+    return RefreshIndicatorWrapper(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -112,16 +113,19 @@ class _LeavesScreenState extends State<LeavesScreen> {
                   icon: Iconsax.calendar_1_copy,
                   badge: '$_year',
                   onTap: () async {
-                    final y = await showCupertinoModalPopup<int>(
-                      context: context,
-                      builder: (ctx) => CupertinoActionSheet(
-                        title: const Text('Year'),
-                        actions: [
-                          for (final y in [DateTime.now().year + 1, DateTime.now().year, DateTime.now().year - 1, DateTime.now().year - 2])
-                            CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx, y), child: Text('$y')),
-                        ],
-                        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                      ),
+                    final now = DateTime.now().year;
+                    final y = await showAppActionSheet<int>(
+                      context,
+                      title: 'Show leaves for',
+                      options: [
+                        for (final y in [now + 1, now, now - 1, now - 2])
+                          SheetOption(
+                            label: '$y',
+                            value: y,
+                            subtitle: y == now ? 'This year' : (y == now + 1 ? 'Next year' : null),
+                            selected: y == _year,
+                          ),
+                      ],
                     );
                     if (y != null) {
                       setState(() => _year = y);
