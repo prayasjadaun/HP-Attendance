@@ -3,7 +3,10 @@
 POST /api/imports/employees/preview/   file           -> batch id + rows
 GET  /api/imports/employees/template/                 -> .xlsx template
 POST /api/imports/essl/preview/        file, use_direction (default true)
-POST /api/imports/essl/{id}/preview/   mappings       -> preview again with links
+POST /api/imports/employees/{id}/preview/  edits {row: {field: value}}, skip [rows]
+                                       -> fix rows in the preview, preview again
+POST /api/imports/essl/{id}/preview/   mappings, day_edits {key: [{at, type}] | null}
+                                       -> preview again with links / fixed days
 POST /api/imports/{id}/confirm/        employees: update_existing
                                        essl: exclude [keys], mappings {device id: employee id},
                                              replace_manual
@@ -120,11 +123,38 @@ def essl_repreview(request, pk):
     batch = _batch(request, pk, ImportBatch.KIND_ESSL)
     if batch is None:
         return _bad('Import not found.', status.HTTP_404_NOT_FOUND)
+    if batch.status != ImportBatch.STATUS_PREVIEW:
+        return _bad('This file was already imported or cancelled. Upload it again.')
     try:
         mappings = essl.resolve_mappings(batch.company, request.data.get('mappings'))
-        preview = essl.preview(batch.company, batch.data, mappings)
+        data = batch.data
+        if request.data.get('day_edits') is not None:
+            data = essl.edit_days(data, request.data['day_edits'])
+        preview = essl.preview(batch.company, data, mappings)
     except ImportFileError as e:
         return _bad(str(e))
+    if data is not None and request.data.get('day_edits') is not None:
+        batch.data = data
+        batch.save(update_fields=['data'])
+    return Response({'batch': _batch_json(batch), **preview})
+
+
+@api_view(['POST'])
+@parser_classes([JSONParser])
+def employees_repreview(request, pk):
+    """Fix rows (edit cells / skip rows) and preview again."""
+    batch = _batch(request, pk, ImportBatch.KIND_EMPLOYEES)
+    if batch is None:
+        return _bad('Import not found.', status.HTTP_404_NOT_FOUND)
+    if batch.status != ImportBatch.STATUS_PREVIEW:
+        return _bad('This file was already imported or cancelled. Upload it again.')
+    try:
+        data = employees.edit(batch.data, request.data.get('edits'), request.data.get('skip'))
+        preview = employees.preview(batch.company, data)
+    except ImportFileError as e:
+        return _bad(str(e))
+    batch.data = data
+    batch.save(update_fields=['data'])
     return Response({'batch': _batch_json(batch), **preview})
 
 

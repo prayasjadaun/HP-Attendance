@@ -11,7 +11,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 const _icons = {
   'attendance': Iconsax.finger_scan_copy,
-  'leaves': Iconsax.airplane_copy,
+  'leaves': Iconsax.clipboard_text_copy,
   'calendar': Iconsax.calendar_2_copy,
   'reports': Iconsax.chart_2_copy,
   'settings': Iconsax.setting_2_copy,

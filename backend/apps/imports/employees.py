@@ -9,6 +9,7 @@ import io
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.utils import timezone
 
 from apps.employees.models import Employee
 
@@ -28,6 +29,7 @@ FIELDS = {
                                        'enrollmentno', 'userid', 'cardno', 'machineid']),
 }
 REQUIRED = ['emp_code', 'name']
+REQUIRED_FIELDS = set(REQUIRED)
 LIMITS = {'emp_code': 20, 'name': 120, 'designation': 120, 'department': 120, 'phone': 20, 'biometric_id': 50}
 
 
@@ -110,47 +112,73 @@ def _date_text(v):
     return text(v)
 
 
+WARN_FIELDS = {
+    'twin': ('name', 'Same name exists'),
+    'future_join': ('joining_date', 'Future date'),
+    'phone': ('phone', 'Incomplete'),
+    'no_bio': ('biometric_id', 'Missing'),
+}
+
+
+def _warn(code, text, level='warn'):
+    return {'code': code, 'text': text, 'level': level}
+
+
 def _check(company, rows):
     """Validate rows and decide create / update / skip."""
     existing = {e.emp_code.lower(): e for e in Employee.objects.filter(company=company)}
     bio_owner = {e.biometric_id: e for e in existing.values() if e.biometric_id}
+    by_name = {}
+    for e in existing.values():
+        by_name.setdefault(e.name.strip().lower(), e)
+    today = timezone.localdate()
     seen_codes, seen_bio = {}, {}
     checked = []
     for r in rows:
         v = dict(r['values'])
         errors = []
+        # Per column: what is wrong with that cell, so the app can mark it.
+        fields = {}
+
+        def err(field, short, msg):
+            errors.append(msg)
+            fields.setdefault(field, {'level': 'error', 'short': short, 'text': msg})
+
         code = v.get('emp_code', '').strip()
         if not code:
-            errors.append('Employee Code is missing.')
+            err('emp_code', 'Missing', 'Employee Code is missing.')
         if not v.get('name', '').strip():
             if not (code and code.lower() in existing):
-                errors.append('Full Name is missing.')
+                err('name', 'Missing', 'Full Name is missing.')
         for f, limit in LIMITS.items():
             if len(v.get(f, '') or '') > limit:
-                errors.append(f'{FIELDS[f][0]} is longer than {limit} characters.')
+                err(f, 'Too long', f'{FIELDS[f][0]} is longer than {limit} characters.')
         if code:
             if code.lower() in seen_codes:
-                errors.append(f'Employee Code repeats row {seen_codes[code.lower()]}.')
+                n = seen_codes[code.lower()]
+                err('emp_code', f'Repeats row {n}', f'Employee Code repeats row {n}.')
             seen_codes[code.lower()] = r['row']
         if v.get('email'):
             try:
                 validate_email(v['email'])
             except ValidationError:
-                errors.append('Email is not valid.')
+                err('email', 'Not valid', 'Email is not valid.')
         jd = v.get('joining_date') or ''
         joining = None
         if jd:
             joining = parse_date(jd)
             if joining is None:
-                errors.append('Joining Date is not a date (use DD-MM-YYYY).')
+                err('joining_date', 'Not a date', 'Joining Date is not a date (use DD-MM-YYYY).')
         bio = v.get('biometric_id', '')
         if bio:
             if bio in seen_bio:
-                errors.append(f'Biometric ID repeats row {seen_bio[bio]}.')
+                n = seen_bio[bio]
+                err('biometric_id', f'Repeats row {n}', f'Biometric ID repeats row {n}.')
             seen_bio[bio] = r['row']
             owner = bio_owner.get(bio)
             if owner and owner.emp_code.lower() != code.lower():
-                errors.append(f'Biometric ID {bio} already belongs to {owner.name} ({owner.emp_code}).')
+                err('biometric_id', 'Already used',
+                    f'Biometric ID {bio} already belongs to {owner.name} ({owner.emp_code}).')
 
         emp = existing.get(code.lower()) if code else None
         data = {f: (v.get(f) or '').strip() for f in FIELDS if f != 'joining_date'}
@@ -173,18 +201,76 @@ def _check(company, rows):
             action = 'update'
         else:
             action = 'same'
+        # 'warn' must be fixed, skipped or kept on purpose; 'info' is only a note.
+        warnings = []
+        if not errors:
+            twin = by_name.get(data['name'].lower()) if data['name'] else None
+            if twin is not None and twin.emp_code.lower() != code.lower():
+                warnings.append(_warn('twin', f'{twin.name} already exists with code {twin.emp_code}. Same person?'))
+            if joining and joining > today:
+                warnings.append(_warn('future_join', 'Joining Date is in the future.'))
+            digits = ''.join(ch for ch in data['phone'] if ch.isdigit())
+            if data['phone'] and not 10 <= len(digits) <= 13:
+                warnings.append(_warn('phone', 'Phone number looks incomplete.'))
+            if action == 'create' and not data['biometric_id']:
+                warnings.append(_warn('no_bio', 'No Biometric ID: eSSL punches will not link to this employee.'))
+            if emp is not None and not emp.is_active:
+                warnings.append(_warn('restore', 'This employee is inactive and will be restored.', 'info'))
+            if emp is not None and data['name'] and data['name'].lower() != emp.name.strip().lower():
+                warnings.append(_warn('rename', f'Name changes from "{emp.name}".', 'info'))
+        for w in warnings:
+            field, short = WARN_FIELDS.get(w['code'], (None, None))
+            if field and w['level'] == 'warn':
+                fields.setdefault(field, {'level': 'warn', 'short': short, 'text': w['text']})
         checked.append({
-            'row': r['row'], 'data': data, 'action': action, 'errors': errors, 'changes': changes,
+            'row': r['row'], 'values': r['values'], 'data': data, 'action': action, 'errors': errors,
+            'warnings': warnings, 'fields': fields,
+            'changes': changes,
             'employee_id': emp.pk if emp else None, 'reactivate': bool(emp and not emp.is_active),
         })
     return checked
 
 
+def edit(batch_data, edits=None, skip=None):
+    """Change cell values of rows in the batch ({row: {field: value}}) and / or
+    set which rows are skipped. Returns the changed batch data."""
+    by_row = {r['row']: r for r in batch_data['rows']}
+    for row, values in (edits or {}).items():
+        try:
+            r = by_row[int(row)]
+        except (KeyError, ValueError, TypeError):
+            raise ImportFileError(f'Row {row} is not in this file.')
+        if not isinstance(values, dict):
+            raise ImportFileError('Edits must be {field: value}.')
+        for f, v in values.items():
+            if f not in FIELDS:
+                raise ImportFileError(f'Unknown column: {f}.')
+            r['values'][f] = text(v)
+    if skip is not None:
+        if not isinstance(skip, list):
+            raise ImportFileError('skip must be a list of row numbers.')
+        try:
+            batch_data['skip'] = sorted({int(x) for x in skip} & set(by_row))
+        except (ValueError, TypeError):
+            raise ImportFileError('skip must be a list of row numbers.')
+    return batch_data
+
+
 def preview(company, batch_data):
     from apps.subscription.services import subscription_of
 
-    rows = _check(company, batch_data['rows'])
-    counts = {a: sum(1 for r in rows if r['action'] == a) for a in ('create', 'update', 'same', 'error')}
+    skip = set(batch_data.get('skip', []))
+    rows = _check(company, [r for r in batch_data['rows'] if r['row'] not in skip])
+    for r in batch_data['rows']:
+        if r['row'] in skip:
+            v = r['values']
+            rows.append({
+                'row': r['row'], 'values': v, 'data': {f: v.get(f) or '' for f in FIELDS}, 'action': 'skip',
+                'errors': [], 'warnings': [], 'fields': {}, 'changes': [], 'employee_id': None, 'reactivate': False,
+            })
+    rows.sort(key=lambda r: r['row'])
+    counts = {a: sum(1 for r in rows if r['action'] == a) for a in ('create', 'update', 'same', 'error', 'skip')}
+    counts['warnings'] = sum(1 for r in rows if any(w['level'] == 'warn' for w in r['warnings']))
     sub = subscription_of(company)
     limit = sub.max_employees if sub else None
     active = Employee.objects.filter(company=company, is_active=True).count()
@@ -195,6 +281,8 @@ def preview(company, batch_data):
         'plan_limit': limit,
         'active_employees': active,
         'over_limit': limit is not None and active + adding > limit,
+        'columns': [FIELDS[c][0] for c in batch_data.get('columns', []) if c in FIELDS],
+        'fields': [{'name': f, 'label': label, 'required': f in REQUIRED_FIELDS} for f, (label, _) in FIELDS.items()],
     }
 
 
@@ -203,6 +291,12 @@ def apply(company, batch_data, update_existing=True):
     from apps.integrations.service import remap_employee
 
     result = preview(company, batch_data)
+    bad = result['summary']['error']
+    if bad:
+        raise ImportFileError(
+            f'{bad} row{"" if bad == 1 else "s"} still {"has" if bad == 1 else "have"} problems. '
+            'Fix or skip them, then import.'
+        )
     if result['over_limit']:
         raise ImportFileError(
             f'Your plan allows {result["plan_limit"]} active employees. '

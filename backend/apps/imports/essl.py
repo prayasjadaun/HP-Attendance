@@ -15,8 +15,9 @@ chooses to replace them.
 """
 
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
 from apps.employees.models import Attendance, OfficeSettings
@@ -207,11 +208,132 @@ def _key(ext, day):
     return f'{ext}|{day.isoformat()}'
 
 
+def _effective_punches(batch_data):
+    """File punches with the days edited in the preview swapped in."""
+    tz = timezone.get_current_timezone()
+    edits = batch_data.get('day_edits') or {}
+    names, out = {}, []
+    for p in _punches(batch_data):
+        if p.get('name'):
+            names.setdefault(p['ext'], p['name'])
+        if _key(p['ext'], timezone.localtime(p['at'], tz).date()) not in edits:
+            out.append(p)
+    for key, items in edits.items():
+        ext = key.split('|', 1)[0]
+        for it in items:
+            at = datetime.fromisoformat(it['at'])
+            if timezone.is_naive(at):
+                at = timezone.make_aware(at, tz)
+            out.append({'ext': ext, 'name': names.get(ext, ''), 'at': at, 'type': it['type']})
+    return out
+
+
+PUNCH_TYPES = {
+    RawPunch.TYPE_IN, RawPunch.TYPE_OUT, RawPunch.TYPE_BREAK_OUT, RawPunch.TYPE_BREAK_IN, RawPunch.TYPE_UNKNOWN,
+}
+
+
+def edit_days(batch_data, day_edits):
+    """{key: [{'at', 'type'}] or None}. None puts the file's punches back."""
+    if not isinstance(day_edits, dict):
+        raise ImportFileError('day_edits must be {day key: punches}.')
+    tz = timezone.get_current_timezone()
+    keys = {_key(p['ext'], timezone.localtime(p['at'], tz).date()) for p in _punches(batch_data)}
+    stored = dict(batch_data.get('day_edits') or {})
+    for key, items in day_edits.items():
+        if key not in keys:
+            raise ImportFileError('That day is not in this file.')
+        if items is None:
+            stored.pop(key, None)
+            continue
+        if not isinstance(items, list) or not items:
+            raise ImportFileError('Keep at least one punch. To leave the day out, skip it.')
+        day = date.fromisoformat(key.split('|', 1)[1])
+        clean = []
+        for it in items:
+            try:
+                at = datetime.fromisoformat(str(it['at']))
+            except (KeyError, TypeError, ValueError):
+                raise ImportFileError('A punch time is not valid.')
+            if timezone.is_aware(at):
+                at = timezone.localtime(at, tz).replace(tzinfo=None)
+            if at.date() != day:
+                raise ImportFileError(f'Punches must be on {day:%d-%m-%Y}.')
+            kind = it.get('type') or RawPunch.TYPE_UNKNOWN
+            if kind not in PUNCH_TYPES:
+                raise ImportFileError(f'Unknown punch type: {kind}.')
+            clean.append({'at': at.isoformat(), 'type': kind})
+        stored[key] = sorted(clean, key=lambda x: x['at'])
+    batch_data['day_edits'] = stored
+    return batch_data
+
+
 # --------------------------------------------------------------------------
 # preview
 # --------------------------------------------------------------------------
 def _employee_json(emp):
     return {'id': emp.pk, 'name': emp.name, 'emp_code': emp.emp_code, 'biometric_id': emp.biometric_id}
+
+
+LONG_DAY_MINUTES = 14 * 60
+
+
+def _issue(level, text, code):
+    return {'level': level, 'text': text, 'code': code}
+
+
+def _hm(dt, tz):
+    return timezone.localtime(dt, tz).strftime('%H:%M')
+
+
+def _day_issues(row, state, dropped, today, tz):
+    """Things to look at on one day: 'error' cannot be imported, 'warn'
+    needs a look, 'info' is only for your knowledge."""
+    out = []
+    if state == 'unmatched':
+        name = f' ({row["name_in_file"]})' if row['name_in_file'] else ''
+        return [_issue('error', f'Device ID {row["external_id"]}{name} is not linked to any employee.', 'unmatched')]
+    res = row['result']
+    day = date.fromisoformat(row['date'])
+    if state == 'inactive':
+        out.append(_issue('info', 'Employee is inactive. This day is skipped.', 'inactive'))
+    elif state == 'leave':
+        out.append(_issue('info', f'Full-day leave ({row["existing"]["leave_code"]}) on this day. Skipped.', 'leave'))
+    elif state == 'manual':
+        out.append(_issue('info', 'Already marked in the app. Kept unless you choose to replace.', 'manual'))
+    if res['punch_out'] is None:
+        if day < today:
+            n = len(row['punches'])
+            out.append(_issue('warn', f'No punch out. Only {n} punch{"" if n == 1 else "es"} on this day.', 'no_out'))
+        else:
+            out.append(_issue('info', 'No punch out yet (today).', 'no_out_today'))
+    open_breaks = [b for b in res['breaks'] if b['end'] is None]
+    if open_breaks and day < today:
+        out.append(_issue('warn', 'A break was started but never ended.', 'open_break'))
+    if res['worked_minutes'] > LONG_DAY_MINUTES:
+        h, m = divmod(res['worked_minutes'], 60)
+        out.append(_issue('warn', f'Very long day ({h}h {m}m). Check if a punch out is missing.', 'long_day'))
+    long_breaks = [b for b in res['breaks'] if b['minutes'] >= 120]
+    if long_breaks:
+        b = long_breaks[0]['minutes']
+        out.append(_issue('info', f'Long break of {b // 60}h {b % 60}m.', 'long_break'))
+    if dropped:
+        out.append(_issue('info', f'{dropped} repeated punch{"" if dropped == 1 else "es"} within 2 minutes ignored.', 'repeat'))
+    if res['late_minutes'] > 0:
+        out.append(_issue('info', f'Late by {res["late_minutes"]} min.', 'late'))
+    if res['status'] == Attendance.STATUS_HALF_DAY:
+        out.append(_issue('info', 'Counted as half day (worked less than the half day rule).', 'half_day'))
+    old = row['existing']
+    if state == 'update' and old and old['punch_in']:
+        def t(v):
+            return _hm(datetime.fromisoformat(v), tz) if v else '--'
+        out.append(_issue(
+            'info',
+            f'Changes the app record {t(old["punch_in"])}-{t(old["punch_out"])} '
+            f'to {t(res["punch_in"])}-{t(res["punch_out"])}.',
+            'changes',
+        ))
+    return out
 
 
 def preview(company, batch_data, mappings=None):
@@ -221,7 +343,9 @@ def preview(company, batch_data, mappings=None):
     lookup = service.employee_lookup(company)
     for ext, emp in (mappings or {}).items():
         lookup[ext] = emp
-    punches = _punches(batch_data)
+    punches = _effective_punches(batch_data)
+    edited = set((batch_data.get('day_edits') or {}).keys())
+    today = timezone.localdate()
 
     groups = defaultdict(list)
     names = {}
@@ -262,12 +386,14 @@ def preview(company, batch_data, mappings=None):
             'punches': [{'at': p['at'].isoformat(), 'type': p['type']} for p in items],
             'employee': _employee_json(emp) if emp else None,
             'existing': None,
+            'edited': _key(ext, day) in edited,
         }
         if emp is None:
             u = unmatched[ext]
             u['punches'] += len(items)
             u['days'] += 1
             row.update(state='unmatched', result=None)
+            row['issues'] = _day_issues(row, 'unmatched', 0, today, tz)
             rows.append(row)
             continue
 
@@ -318,6 +444,9 @@ def preview(company, batch_data, mappings=None):
         else:
             state = 'update'
         row['state'] = state
+        # File punches that did not survive de-duplication (exact or within 2 min).
+        dropped = len(items) - len({(p['at'], p['type']) for p in items} & set(dedup))
+        row['issues'] = _day_issues(row, state, dropped, today, tz)
         rows.append(row)
 
     # Help linking: an employee whose name equals the name in the file.
@@ -338,8 +467,11 @@ def preview(company, batch_data, mappings=None):
         })
 
     states = defaultdict(int)
+    levels = defaultdict(int)
     for r in rows:
         states[r['state']] += 1
+        for i in r['issues']:
+            levels[i['level']] += 1
     all_days = sorted(days)
     return {
         'layout': batch_data.get('layout'),
@@ -351,6 +483,9 @@ def preview(company, batch_data, mappings=None):
             'from': all_days[0].isoformat() if all_days else None,
             'to': all_days[-1].isoformat() if all_days else None,
             **{s: states.get(s, 0) for s in ('new', 'update', 'same', 'manual', 'leave', 'unmatched', 'inactive')},
+            'issue_rows': sum(1 for r in rows if any(i['level'] != 'info' for i in r['issues'])),
+            'errors': levels['error'],
+            'warnings': levels['warn'] + len(batch_data.get('warnings', [])),
         },
         'unmatched': unmatched_list,
         'rows': rows,
@@ -388,11 +523,26 @@ def resolve_mappings(company, raw):
     return out
 
 
+@transaction.atomic
 def apply(company, batch_data, exclude=(), mappings=None, replace_manual=False):
     """Store the chosen punches and rebuild those days."""
     from apps.employees.models import Employee
 
     mappings = mappings or {}
+    exclude = set(exclude or [])
+    tz = timezone.get_current_timezone()
+    punches = _effective_punches(batch_data)
+    lookup = {**service.employee_lookup(company), **mappings}
+    missing = {
+        _key(p['ext'], timezone.localtime(p['at'], tz).date())
+        for p in punches if p['ext'] not in lookup
+    } - exclude
+    if missing:
+        n = len(missing)
+        raise ImportFileError(
+            f'{n} day{"" if n == 1 else "s"} {"has" if n == 1 else "have"} a device ID that is not linked. '
+            'Link it to an employee or skip those days.'
+        )
     # 1. Linking: the device ID becomes the employee's biometric ID.
     for ext, emp in mappings.items():
         clash = Employee.objects.filter(company=company, biometric_id=ext).exclude(pk=emp.pk).first()
@@ -403,11 +553,9 @@ def apply(company, batch_data, exclude=(), mappings=None, replace_manual=False):
             emp.save(update_fields=['biometric_id'])
             service.remap_employee(emp)
 
-    exclude = set(exclude or [])
-    tz = timezone.get_current_timezone()
     lookup = service.employee_lookup(company)
     chosen, pairs = [], set()
-    for p in _punches(batch_data):
+    for p in punches:
         day = timezone.localtime(p['at'], tz).date()
         if _key(p['ext'], day) in exclude:
             continue

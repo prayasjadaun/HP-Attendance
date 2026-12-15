@@ -27,7 +27,7 @@ class _ShellScreenState extends State<ShellScreen> {
 
   static const _items = [
     AppBottomNavItem(icon: Iconsax.finger_scan_copy, selectedIcon: Iconsax.finger_scan, label: 'Attendance', nativeIconAsset: 'assets/nav/attendance.png'),
-    AppBottomNavItem(icon: Iconsax.airplane_copy, selectedIcon: Iconsax.airplane, label: 'Leaves', nativeIconAsset: 'assets/nav/leaves.png'),
+    AppBottomNavItem(icon: Iconsax.clipboard_text_copy, selectedIcon: Iconsax.clipboard_text, label: 'Leaves', nativeIconAsset: 'assets/nav/leaves.png'),
     AppBottomNavItem(icon: Iconsax.calendar_2_copy, selectedIcon: Iconsax.calendar_2, label: 'Calendar', nativeIconAsset: 'assets/nav/calendar.png'),
     AppBottomNavItem(icon: Iconsax.chart_2_copy, selectedIcon: Iconsax.chart_2, label: 'Reports', nativeIconAsset: 'assets/nav/reports.png'),
     AppBottomNavItem(icon: Iconsax.setting_2_copy, selectedIcon: Iconsax.setting_2, label: 'Settings', nativeIconAsset: 'assets/nav/settings.png'),

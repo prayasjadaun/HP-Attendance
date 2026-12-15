@@ -384,9 +384,31 @@ class ApiService {
   }
 
   /// Preview again with device IDs linked to employees ({device id: employee id}).
-  Future<EsslPreview> repreviewEssl(int batchId, Map<String, int> mappings) => _call(
-    () => _dio.post('/imports/essl/$batchId/preview/', data: {'mappings': mappings}),
+  /// Preview again after linking device IDs and / or fixing days.
+  /// `dayEdits`: {day key: [{'at': local ISO time, 'type'}], or null to undo}.
+  Future<EsslPreview> repreviewEssl(
+    int batchId,
+    Map<String, int> mappings, {
+    Map<String, List<Map<String, String>>?>? dayEdits,
+  }) => _call(
+    () => _dio.post(
+      '/imports/essl/$batchId/preview/',
+      data: {'mappings': mappings, 'day_edits': ?dayEdits},
+    ),
     (d) => EsslPreview(Map<String, dynamic>.from(d)),
+  );
+
+  /// Fix rows in the preview: `edits` {row: {field: value}}, `skip` = all skipped rows.
+  Future<EmployeeImportPreview> repreviewEmployees(
+    int batchId, {
+    Map<String, Map<String, String>>? edits,
+    List<int>? skip,
+  }) => _call(
+    () => _dio.post(
+      '/imports/employees/$batchId/preview/',
+      data: {'edits': ?edits, 'skip': ?skip},
+    ),
+    (d) => EmployeeImportPreview(Map<String, dynamic>.from(d)),
   );
 
   /// Applies a previewed import; returns the server's result counts.

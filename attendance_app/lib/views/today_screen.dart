@@ -403,14 +403,27 @@ class _LiveClock extends StatefulWidget {
 }
 
 class _LiveClockState extends State<_LiveClock> {
-  late final Timer _t = Timer.periodic(
-    const Duration(seconds: 1),
-    (_) => setState(() {}),
-  );
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  /// Ticks right on each new second, so the seconds never skip or lag.
+  void _schedule() {
+    final now = DateTime.now();
+    _t = Timer(Duration(milliseconds: 1000 - now.millisecond), () {
+      if (!mounted) return;
+      setState(() {});
+      _schedule();
+    });
+  }
 
   @override
   void dispose() {
-    _t.cancel();
+    _t?.cancel();
     super.dispose();
   }
 
@@ -427,6 +440,7 @@ class _LiveClockState extends State<_LiveClock> {
             color: Colors.white,
             fontSize: 26,
             fontWeight: FontWeight.w800,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         Text(

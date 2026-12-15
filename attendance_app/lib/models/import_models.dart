@@ -20,6 +20,41 @@ class EmployeeLite {
   );
 }
 
+/// One thing to look at in the preview.
+class ImportIssue {
+  const ImportIssue(this.level, this.text, [this.code = '']);
+
+  /// error (must fix or skip) / warn (fix, skip or keep as is) / info (a note)
+  final String level;
+  final String text;
+
+  /// What kind: no_out, unmatched, twin, no_bio... ('' for row errors).
+  final String code;
+
+  bool get isError => level == 'error';
+  bool get isWarn => level == 'warn';
+  bool get needsLook => level != 'info';
+
+  factory ImportIssue.fromJson(dynamic j) =>
+      ImportIssue('${j['level'] ?? 'info'}', '${j['text'] ?? ''}', '${j['code'] ?? ''}');
+}
+
+/// What is wrong with one cell: short label ("Missing") + full text.
+class FieldIssue {
+  const FieldIssue(this.level, this.short, this.text);
+  final String level;
+  final String short;
+  final String text;
+  bool get isError => level == 'error';
+}
+
+class ImportField {
+  const ImportField(this.name, this.label, this.required);
+  final String name;
+  final String label;
+  final bool required;
+}
+
 // ───────────────────────────────────────────────────────── employees
 
 class EmployeeImportChange {
@@ -36,9 +71,30 @@ class EmployeeImportRow {
   int get row => _i(raw['row']);
   Map<String, dynamic> get data => Map<String, dynamic>.from(raw['data'] ?? {});
 
-  /// create / update / same / error
+  /// create / update / same / error / skip
   String get action => raw['action'] ?? 'error';
   List<String> get errors => ((raw['errors'] as List?) ?? []).map((e) => '$e').toList();
+  List<ImportIssue> get warnings => ((raw['warnings'] as List?) ?? []).map(ImportIssue.fromJson).toList();
+
+  /// Errors first, then warnings and notes.
+  List<ImportIssue> get issues => [
+    for (final e in errors) ImportIssue('error', e, 'error'),
+    ...warnings,
+  ];
+
+  /// Warnings that must be fixed, skipped or kept on purpose.
+  List<ImportIssue> get openWarnings => warnings.where((w) => w.isWarn).toList();
+  bool get skipped => action == 'skip';
+
+  /// Cell values as in the file (text), for editing.
+  Map<String, String> get values =>
+      {for (final e in Map<String, dynamic>.from(raw['values'] ?? {}).entries) e.key: '${e.value ?? ''}'};
+
+  /// Problems per column: {'name': Missing, 'email': Not valid}.
+  Map<String, FieldIssue> get fields => {
+    for (final e in Map<String, dynamic>.from(raw['fields'] ?? {}).entries)
+      e.key: FieldIssue('${e.value['level']}', '${e.value['short']}', '${e.value['text']}'),
+  };
   bool get reactivate => raw['reactivate'] == true;
   List<EmployeeImportChange> get changes => ((raw['changes'] as List?) ?? [])
       .map((c) => EmployeeImportChange('${c['label']}', '${c['from'] ?? ''}', '${c['to'] ?? ''}'))
@@ -60,6 +116,14 @@ class EmployeeImportPreview {
   int? get planLimit => raw['plan_limit'];
   int get activeEmployees => _i(raw['active_employees']);
   bool get overLimit => raw['over_limit'] == true;
+
+  /// Column labels found in the file's header row.
+  List<String> get columns => ((raw['columns'] as List?) ?? []).map((c) => '$c').toList();
+
+  /// Every column the import knows, in order.
+  List<ImportField> get fields => ((raw['fields'] as List?) ?? [])
+      .map((f) => ImportField('${f['name']}', '${f['label']}', f['required'] == true))
+      .toList();
 }
 
 // ────────────────────────────────────────────────────────────── eSSL
@@ -123,6 +187,14 @@ class EsslDayRow {
       raw['existing'] == null ? null : Map<String, dynamic>.from(raw['existing']);
 
   String get title => employee?.name ?? (nameInFile.isNotEmpty ? nameInFile : 'Device ID $externalId');
+
+  List<ImportIssue> get issues => ((raw['issues'] as List?) ?? []).map(ImportIssue.fromJson).toList();
+
+  /// Has an error or a warning (not only info notes).
+  bool get needsLook => issues.any((i) => i.needsLook);
+
+  /// Punches were changed in the preview.
+  bool get edited => raw['edited'] == true;
 }
 
 class EsslUnmatched {
