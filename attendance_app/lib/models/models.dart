@@ -680,6 +680,7 @@ class Integration {
     this.config = const {},
     this.isActive = true,
     this.syncIntervalMinutes = 5,
+    this.supportsPull = true,
     this.supportsWebhook = false,
     this.webhookUrl,
     this.lastRunAt,
@@ -699,6 +700,9 @@ class Integration {
   final Map<String, dynamic> config;
   final bool isActive;
   final int syncIntervalMinutes;
+
+  /// False for file uploads (eSSL import): nothing to sync or test.
+  final bool supportsPull;
   final bool supportsWebhook;
   final String? webhookUrl;
   final DateTime? lastRunAt;
@@ -721,6 +725,7 @@ class Integration {
     config: Map<String, dynamic>.from(j['config'] ?? {}),
     isActive: j['is_active'] ?? true,
     syncIntervalMinutes: _i(j['sync_interval_minutes']),
+    supportsPull: j['supports_pull'] ?? true,
     supportsWebhook: j['supports_webhook'] ?? false,
     webhookUrl: j['webhook_url'],
     lastRunAt: _dt(j['last_run_at']),

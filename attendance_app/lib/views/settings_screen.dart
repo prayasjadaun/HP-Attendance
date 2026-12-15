@@ -17,7 +17,9 @@ import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
 import '../widgets/home_app_bar.dart';
 import 'company_screen.dart';
+import 'employee_import_screen.dart';
 import 'employees_screen.dart';
+import 'essl_import_screen.dart';
 import 'holidays_screen.dart';
 import 'integrations_screen.dart';
 import 'subscription_screen.dart';
@@ -67,6 +69,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _open(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+
+  Future<void> _openImport(Widget screen) async {
+    final done = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => screen));
+    if (done == true && mounted) context.read<DashboardProvider>().load();
+  }
 
   Future<void> _load() async {
     _loadSubscription();
@@ -228,6 +235,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           title: 'Biometric devices',
                           subtitle: 'Fingerprint / face punches, automatically',
                           onTap: () => _open(const IntegrationsScreen()),
+                        ),
+                      ],
+                    ),
+                    const SectionLabel('Import'),
+                    GroupedList(
+                      children: [
+                        GroupedTile(
+                          icon: Iconsax.document_upload_copy,
+                          iconColor: AppColors.primary,
+                          title: 'Import employees',
+                          subtitle: 'Add many at once from Excel',
+                          onTap: () => _openImport(const EmployeeImportScreen()),
+                        ),
+                        GroupedTile(
+                          icon: Iconsax.finger_cricle_copy,
+                          iconColor: AppColors.success,
+                          title: 'Import eSSL attendance',
+                          subtitle: 'In, break, out from eSSL file, with preview',
+                          onTap: () => _openImport(const EsslImportScreen()),
                         ),
                       ],
                     ),

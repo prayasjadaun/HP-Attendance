@@ -6,5 +6,6 @@ urlpatterns = [
     path('api/', include('apps.organization.urls')),
     path('api/subscription/', include('apps.subscription.urls')),
     path('api/integrations/', include('apps.integrations.urls')),
+    path('api/imports/', include('apps.imports.urls')),
     path('api/', include('apps.employees.urls')),
 ]

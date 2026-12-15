@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 import '../core/formatters.dart';
+import '../models/import_models.dart';
 import '../models/models.dart';
 
 class ApiException implements Exception {
@@ -345,4 +346,64 @@ class ApiService {
     }),
     (d) => (d as List).map((e) => RawPunch.fromJson(e)).toList(),
   );
+
+  // ------------------------------------------------------------- imports
+  Future<FormData> _fileForm(String name, List<int> bytes, [Map<String, dynamic> extra = const {}]) async =>
+      FormData.fromMap({...extra, 'file': MultipartFile.fromBytes(bytes, filename: name)});
+
+  /// Saves the employee Excel template to a temp file (to share / open).
+  Future<File> downloadEmployeeTemplate() async {
+    final dir = await getTemporaryDirectory();
+    final path = '${dir.path}/Employees_template.xlsx';
+    try {
+      await _dio.download('/imports/employees/template/', path);
+    } on DioException catch (e) {
+      throw _toApiException(e);
+    }
+    return File(path);
+  }
+
+  Future<EmployeeImportPreview> previewEmployeeImport(String name, List<int> bytes) async {
+    final form = await _fileForm(name, bytes);
+    return _call(
+      () => _dio.post('/imports/employees/preview/', data: form),
+      (d) => EmployeeImportPreview(Map<String, dynamic>.from(d)),
+    );
+  }
+
+  Future<EsslPreview> previewEsslImport(String name, List<int> bytes, {bool useDirection = true}) async {
+    final form = await _fileForm(name, bytes, {'use_direction': useDirection ? 'true' : 'false'});
+    return _call(
+      () => _dio.post(
+        '/imports/essl/preview/',
+        data: form,
+        options: Options(receiveTimeout: const Duration(minutes: 2), sendTimeout: const Duration(minutes: 2)),
+      ),
+      (d) => EsslPreview(Map<String, dynamic>.from(d)),
+    );
+  }
+
+  /// Preview again with device IDs linked to employees ({device id: employee id}).
+  Future<EsslPreview> repreviewEssl(int batchId, Map<String, int> mappings) => _call(
+    () => _dio.post('/imports/essl/$batchId/preview/', data: {'mappings': mappings}),
+    (d) => EsslPreview(Map<String, dynamic>.from(d)),
+  );
+
+  /// Applies a previewed import; returns the server's result counts.
+  Future<Map<String, dynamic>> confirmImport(int batchId, Map<String, dynamic> body) => _call(
+    () => _dio.post(
+      '/imports/$batchId/confirm/',
+      data: body,
+      options: Options(receiveTimeout: const Duration(minutes: 3)),
+    ),
+    (d) => Map<String, dynamic>.from(d['result'] ?? {}),
+  );
+
+  Future<void> cancelImport(int batchId) async {
+    try {
+      await _dio.post('/imports/$batchId/cancel/');
+    } catch (_) {
+      // Only housekeeping; ignore.
+    }
+  }
 }

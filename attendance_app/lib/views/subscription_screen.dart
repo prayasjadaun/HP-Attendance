@@ -255,6 +255,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     'biometric' => 'Biometric devices',
     'multi_branch' => 'Multiple branches',
     'excel_export' => 'Excel export',
+    'pdf_reports' => 'PDF reports',
+    'leave_management' => 'Leave management',
+    'priority_support' => 'Priority support',
     _ => f.replaceAll('_', ' '),
   };
 }

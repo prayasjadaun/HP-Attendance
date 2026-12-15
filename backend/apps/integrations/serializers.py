@@ -12,13 +12,14 @@ class IntegrationSerializer(serializers.ModelSerializer):
     config = serializers.JSONField(required=False)
     webhook_url = serializers.SerializerMethodField()
     supports_webhook = serializers.SerializerMethodField()
+    supports_pull = serializers.SerializerMethodField()
     unmapped_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Integration
         fields = [
             'id', 'provider', 'provider_label', 'name', 'config', 'is_active',
-            'sync_interval_minutes', 'supports_webhook', 'webhook_url',
+            'sync_interval_minutes', 'supports_pull', 'supports_webhook', 'webhook_url',
             'last_run_at', 'last_success_at', 'last_punch_at', 'last_status',
             'last_error', 'unmapped_count', 'created_at',
         ]
@@ -40,6 +41,10 @@ class IntegrationSerializer(serializers.ModelSerializer):
     def get_supports_webhook(self, obj):
         cls = self._cls(obj)
         return bool(cls and cls.supports_webhook)
+
+    def get_supports_pull(self, obj):
+        cls = self._cls(obj)
+        return bool(cls and cls.supports_pull)
 
     def get_webhook_url(self, obj):
         if not self.get_supports_webhook(obj):

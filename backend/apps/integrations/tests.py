@@ -193,13 +193,28 @@ class CompanyIsolationTests(TestCase):
         from apps.subscription.models import Plan, Subscription
 
         a = make_company('Small')
-        plan = Plan.objects.create(code='starter', name='Starter', max_employees=1)
+        plan = Plan.objects.create(code='tiny', name='Tiny', max_employees=1)
         Subscription.objects.create(company=a, plan=plan, status='active')
         client = logged_in_client(a)
         res = client.post('/api/employees/', {'emp_code': '1', 'name': 'A'}, format='json')
         self.assertEqual(res.status_code, 201)
         res = client.post('/api/employees/', {'emp_code': '2', 'name': 'B'}, format='json')
         self.assertEqual(res.status_code, 403)
-        self.assertIn('Starter', res.data['detail'])
+        self.assertIn('Tiny', res.data['detail'])
         sub = client.get('/api/subscription/').data
         self.assertEqual((sub['max_employees'], sub['active_employees']), (1, 1))
+
+    def test_default_plans_and_biometric_feature(self):
+        from apps.subscription.models import Plan, Subscription
+
+        self.assertEqual(
+            list(Plan.objects.values_list('code', flat=True)), ['starter', 'growth', 'business']
+        )
+        a = make_company('Shop')
+        Subscription.objects.create(company=a, plan=Plan.objects.get(code='starter'), status='active')
+        client = logged_in_client(a, username='shop')
+        with self.settings(DEBUG=True):
+            res = client.post('/api/integrations/', {'provider': 'demo'}, format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertIn('Starter', res.data['detail'])
+        self.assertEqual(len(client.get('/api/subscription/plans/').data), 3)

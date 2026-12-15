@@ -28,7 +28,10 @@ def get_connector(key):
 
 def available():
     """Connectors a company can choose (debug-only ones hidden in production)."""
-    return [c for c in _REGISTRY.values() if settings.DEBUG or not c.debug_only]
+    return [
+        c for c in _REGISTRY.values()
+        if not c.hidden and (settings.DEBUG or not c.debug_only)
+    ]
 
 
 def is_available(key):
@@ -36,4 +39,4 @@ def is_available(key):
 
 
 # Vendor modules: import each one here so it registers itself.
-from . import demo  # noqa: E402,F401
+from . import demo, file_import  # noqa: E402,F401

@@ -49,6 +49,7 @@ class BaseConnector:
     supports_pull = True  # we call the vendor every few minutes
     supports_webhook = False  # the vendor calls us
     debug_only = False  # hidden from the provider list unless DEBUG
+    hidden = False  # never offered in the provider list (created by the system)
 
     def __init__(self, integration):
         self.integration = integration

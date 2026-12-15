@@ -247,11 +247,9 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               validator: (v) => v == null || v.isEmpty ? 'Enter your password' : null,
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              child: _error == null ? const SizedBox(width: double.infinity) : _errorBanner(_error!),
-            ),
+            // No AnimatedSize here: the page is sized with IntrinsicHeight,
+            // which cannot see a size mid-animation and overflowed by 76 px.
+            if (_error != null) _errorBanner(_error!),
             24.vGap,
             SizedBox(
               height: 54,
@@ -335,7 +333,7 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             const Icon(Iconsax.lock_1_copy, size: 12, color: AppColors.textSecondary),
             5.hGap,
-            Text('Admin accounts only', style: AppTextStyles.caption.copyWith(fontSize: 11)),
+            Text('Company accounts only', style: AppTextStyles.caption.copyWith(fontSize: 11)),
           ],
         ),
       ],

@@ -9,6 +9,7 @@ from rest_framework.decorators import (
     authentication_classes,
     permission_classes,
 )
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -29,6 +30,17 @@ class IntegrationViewSet(CompanyViewSetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Integration.objects.filter(company=self.company)
+
+    def perform_create(self, serializer):
+        from apps.subscription.services import subscription_of
+
+        sub = subscription_of(self.company)
+        if sub is not None and not sub.has_feature('biometric'):
+            raise PermissionDenied(
+                f'Biometric devices are not part of the {sub.plan.name} plan. '
+                'Upgrade to Growth or Business to connect one.'
+            )
+        serializer.save(company=self.company)
 
     def destroy(self, request, *args, **kwargs):
         # Keep the punch history: switch off instead of deleting.
@@ -74,6 +86,8 @@ class IntegrationViewSet(CompanyViewSetMixin, viewsets.ModelViewSet):
         integ = self.get_object()
         if not integ.is_active:
             return _bad('This integration is switched off.')
+        if not integ.connector().supports_pull:
+            return _bad('Punches for this one come from file imports, not a sync.')
         try:
             result = service.sync(integ)
         except ConnectorError as e:

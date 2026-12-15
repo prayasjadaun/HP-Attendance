@@ -238,7 +238,7 @@ class _IntegrationDetailScreenState extends State<IntegrationDetailScreen> {
                 children: [
                   _hero(i),
                   AppSpacing.md.vGap,
-                  _actions(i),
+                  if (i.supportsPull) _actions(i),
                   if (i.supportsWebhook && i.webhookUrl != null) ...[const SectionLabel('Webhook link'), _webhook(i)],
                   if (_unmapped.isNotEmpty) ...[
                     SectionLabel('Not linked (${_unmapped.length})'),

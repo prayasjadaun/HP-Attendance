@@ -45,6 +45,7 @@ dependencies:
   pdf: ^3.13.1
   printing: ^5.15.1
   adaptive_platform_ui: ^1.0.2
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:
