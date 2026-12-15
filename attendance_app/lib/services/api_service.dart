@@ -9,6 +9,7 @@ import '../config/api_config.dart';
 import '../core/formatters.dart';
 import '../models/import_models.dart';
 import '../models/models.dart';
+import 'api_logger.dart';
 
 class ApiException implements Exception {
   ApiException(this.message, {this.unauthorized = false});
@@ -30,6 +31,8 @@ class ApiService {
         },
       ),
     );
+    // After the base URL / token are set, so the log shows the real call.
+    _dio.interceptors.add(ApiLogger());
   }
 
   static final ApiService instance = ApiService._();

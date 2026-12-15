@@ -16,7 +16,12 @@ import 'essl_import_preview_screen.dart';
 /// eSSL / ZKTeco file -> preview screen (fix issues) -> attendance.
 /// Pops `true` when something was saved.
 class EsslImportScreen extends StatefulWidget {
-  const EsslImportScreen({super.key});
+  const EsslImportScreen({super.key, this.fileName, this.fileBytes});
+
+  /// A file already chosen elsewhere (e.g. dropped into the employee import):
+  /// it is checked right away.
+  final String? fileName;
+  final List<int>? fileBytes;
 
   @override
   State<EsslImportScreen> createState() => _EsslImportScreenState();
@@ -28,6 +33,15 @@ class _EsslImportScreenState extends State<EsslImportScreen> {
   bool _useDirection = true;
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    final name = widget.fileName, bytes = widget.fileBytes;
+    if (name != null && bytes != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _open(name, bytes));
+    }
+  }
+
   Future<void> _pick() async {
     final PlatformFile? file;
     try {
@@ -38,12 +52,23 @@ class _EsslImportScreenState extends State<EsslImportScreen> {
       return;
     }
     if (file == null) return;
+    final List<int> bytes;
+    try {
+      bytes = await file.xFile.readAsBytes();
+    } catch (e) {
+      if (mounted) context.showSnack('Could not read the file: $e', isError: true);
+      return;
+    }
+    await _open(file.name, bytes);
+  }
+
+  Future<void> _open(String name, List<int> bytes) async {
+    if (!mounted) return;
     setState(() => _busy = true);
     EsslPreview? preview;
     final mappings = <String, int>{};
     try {
-      final bytes = await file.xFile.readAsBytes();
-      var p = await _api.previewEsslImport(file.name, bytes, useDirection: _useDirection);
+      var p = await _api.previewEsslImport(name, bytes, useDirection: _useDirection);
       // Link device IDs whose name in the file matches an employee (checked on the preview).
       for (final u in p.unmatched) {
         if (u.suggested != null) mappings[u.externalId] = u.suggested!.id;

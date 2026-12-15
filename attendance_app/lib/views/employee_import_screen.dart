@@ -13,6 +13,7 @@ import '../theme/app_text_styles.dart';
 import '../widgets/common.dart';
 import '../widgets/import_widgets.dart';
 import 'employee_import_preview_screen.dart';
+import 'essl_import_screen.dart';
 
 /// Excel -> preview screen (fix issues) -> import employees.
 /// Pops `true` when something was saved.
@@ -60,11 +61,18 @@ class _EmployeeImportScreenState extends State<EmployeeImportScreen> {
     if (file == null) return;
     setState(() => _busy = true);
     EmployeeImportPreview? preview;
+    List<int>? bytes;
     try {
-      final bytes = await file.xFile.readAsBytes();
+      bytes = await file.xFile.readAsBytes();
       preview = await _api.previewEmployeeImport(file.name, bytes);
     } on ApiException catch (e) {
-      if (mounted) context.showSnack(e.message, isError: true);
+      if (mounted) setState(() => _busy = false);
+      if (mounted && bytes != null && e.message.contains('Import eSSL attendance')) {
+        await _offerEssl(file.name, bytes);
+      } else if (mounted) {
+        context.showSnack(e.message, isError: true);
+      }
+      return;
     } catch (e) {
       if (mounted) context.showSnack('Could not read the file: $e', isError: true);
     }
@@ -78,6 +86,23 @@ class _EmployeeImportScreenState extends State<EmployeeImportScreen> {
       MaterialPageRoute(builder: (_) => EmployeeImportPreviewScreen(preview: p)),
     );
     if (result != null && mounted) setState(() => _result = result);
+  }
+
+  /// The chosen file is attendance, not employees: open it in the eSSL import.
+  Future<void> _offerEssl(String name, List<int> bytes) async {
+    final ok = await context.confirm(
+      'This is an attendance file',
+      '"$name" has Date / In Time columns, so it holds punches, not employees.\n'
+          'Open it in Import eSSL attendance instead?',
+      ok: 'Open eSSL import',
+      icon: Iconsax.finger_scan_copy,
+    );
+    if (!ok || !mounted) return;
+    final done = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => EsslImportScreen(fileName: name, fileBytes: bytes)),
+    );
+    if (mounted && done == true) Navigator.pop(context, true);
   }
 
   @override
