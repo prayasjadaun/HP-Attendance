@@ -396,6 +396,7 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
           alignment: WrapAlignment.center,
           children: [
             Tag(e.empCode, color: AppColors.textSecondary),
+            if (e.biometricId.isNotEmpty) Tag('Device ID ${e.biometricId}', color: AppColors.primary),
             if (e.phone.isNotEmpty) Tag(e.phone, color: AppColors.textSecondary),
           ],
         ),
@@ -420,6 +421,10 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
     final t = _today;
     return [
       _punchCard(),
+      if (t != null && (t.breaks.isNotEmpty || t.fromDevice)) ...[
+        const SectionLabel('Breaks'),
+        _breaksCard(t),
+      ],
       const SectionLabel('Quick actions'),
       GroupedList(
         children: [
@@ -451,6 +456,45 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
       ),
     ];
   }
+
+  Widget _breaksCard(Attendance t) => AppCard(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (t.fromDevice)
+          Padding(
+            padding: EdgeInsets.only(bottom: t.breaks.isEmpty ? 0 : 8),
+            child: Row(
+              children: [
+                const Icon(Iconsax.finger_scan_copy, size: 16, color: AppColors.primary),
+                8.hGap,
+                Expanded(
+                  child: Text(
+                    'Recorded by the biometric device',
+                    style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (t.breaks.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('No breaks today', style: AppTextStyles.caption),
+          ),
+        for (final b in t.breaks)
+          InfoRow(
+            icon: Iconsax.coffee_copy,
+            label: '${Fmt.time(b.start)}  -  ${b.isOpen ? 'now' : Fmt.time(b.end)}',
+            value: b.isOpen ? 'On break' : Fmt.minutes(b.minutes),
+            color: b.isOpen ? AppColors.warning : null,
+          ),
+        if (t.breaks.length > 1)
+          InfoRow(label: 'Total', value: Fmt.minutes(t.breakMinutes)),
+      ],
+    ),
+  );
 
   Widget _darkCard({required List<Widget> children}) => Container(
     padding: const EdgeInsets.all(18),
@@ -607,6 +651,11 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
           16.vGap,
           Text('WORKED', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
           Text(Fmt.minutes(t.workedMinutes), style: AppTextStyles.largeTitle.copyWith(color: Colors.white, fontSize: 36)),
+          if (t.breakMinutes > 0)
+            Text(
+              'after ${Fmt.minutes(t.breakMinutes)} of breaks',
+              style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted),
+            ),
           12.vGap,
           Row(
             children: [
@@ -625,7 +674,10 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
     if (t != null && t.isInOffice) {
       return _darkCard(
         children: [
-          _cardHeader(t.isLate ? 'late' : 'in_office', label: t.isLate ? 'Late ${Fmt.minutes(t.lateMinutes)}' : 'In office'),
+          _cardHeader(
+            t.isOnBreak ? 'on_break' : (t.isLate ? 'late' : 'in_office'),
+            label: t.isOnBreak ? 'On break' : (t.isLate ? 'Late ${Fmt.minutes(t.lateMinutes)}' : 'In office'),
+          ),
           16.vGap,
           Text('TIME IN OFFICE', style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted)),
           4.vGap,
@@ -842,6 +894,7 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
                           Text(
                             [
                               if (d.workedMinutes > 0) Fmt.minutes(d.workedMinutes),
+                              if (d.breakMinutes > 0) 'break ${Fmt.minutes(d.breakMinutes)}',
                               if (d.lateMinutes > 0) 'late ${Fmt.minutes(d.lateMinutes)}',
                               if (d.overtimeMinutes > 0) 'OT ${Fmt.minutes(d.overtimeMinutes)}',
                               if (d.note.isNotEmpty) d.note,

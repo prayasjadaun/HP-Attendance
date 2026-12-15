@@ -26,6 +26,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   late final _department = TextEditingController(text: widget.employee?.department);
   late final _phone = TextEditingController(text: widget.employee?.phone);
   late final _email = TextEditingController(text: widget.employee?.email);
+  late final _biometric = TextEditingController(text: widget.employee?.biometricId);
   late DateTime? _joining = widget.employee?.joiningDate;
   bool _saving = false;
 
@@ -42,6 +43,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         'department': _department.text.trim(),
         'phone': _phone.text.trim(),
         'email': _email.text.trim(),
+        'biometric_id': _biometric.text.trim(),
         'joining_date': _joining == null ? null : Fmt.apiDate(_joining!),
       }, id: widget.employee?.id);
       if (!mounted) return;
@@ -107,6 +109,25 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             Padding(
               padding: const EdgeInsets.only(left: 4),
               child: Text('Days before this are not counted as absent. Blank = from today.', style: AppTextStyles.caption.copyWith(fontSize: 11)),
+            ),
+            AppSpacing.lg.vGap,
+            TextFormField(
+              controller: _biometric,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.none,
+              decoration: const InputDecoration(
+                labelText: 'Biometric / device ID',
+                prefixIcon: Icon(Iconsax.finger_scan_copy, size: 20),
+              ),
+            ),
+            AppSpacing.xs.vGap,
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text(
+                'The ID this person has on the fingerprint / face machine. '
+                'Blank = the machine uses the employee code.',
+                style: AppTextStyles.caption.copyWith(fontSize: 11),
+              ),
             ),
             AppSpacing.xl.vGap,
             ElevatedButton(

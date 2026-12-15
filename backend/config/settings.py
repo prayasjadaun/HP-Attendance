@@ -40,7 +40,11 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework.authtoken',
     'corsheaders',
-    'attendance',
+    'apps.core',
+    'apps.organization',
+    'apps.subscription',
+    'apps.employees',
+    'apps.integrations',
 ]
 
 MIDDLEWARE = [
@@ -52,7 +56,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'attendance.auto_checkout.AutoCheckoutMiddleware',
+    'apps.core.middleware.ApiLogMiddleware',
+    'apps.employees.auto_checkout.AutoCheckoutMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -139,6 +144,6 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.TokenAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.IsAdminUser',
+        'apps.organization.tenancy.IsCompanyMember',
     ],
 }

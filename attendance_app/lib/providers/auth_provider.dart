@@ -12,6 +12,24 @@ class AuthProvider extends ChangeNotifier {
   final _api = ApiService.instance;
   AuthState state = AuthState.unknown;
   String adminName = '';
+  String companyName = '';
+
+  /// owner / admin / manager
+  String role = '';
+  bool get canManageCompany => role == 'owner' || role == 'admin';
+
+  void _setUser(Map<String, dynamic> user, {String fallbackName = ''}) {
+    adminName = user['name'] ?? fallbackName;
+    role = user['role'] ?? '';
+    final company = user['company'];
+    companyName = company is Map ? (company['name'] ?? '') : '';
+  }
+
+  /// After the company profile is edited.
+  void setCompanyName(String name) {
+    companyName = name;
+    notifyListeners();
+  }
 
   Future<void> bootstrap() async {
     final hasToken = await _api.restoreSession();
@@ -20,7 +38,7 @@ class AuthProvider extends ChangeNotifier {
     } else {
       try {
         final me = await _api.me();
-        adminName = me['name'] ?? '';
+        _setUser(me);
         state = AuthState.loggedIn;
       } on ApiException catch (e) {
         // Offline with a saved token: let the admin in, screens will show errors.
@@ -32,7 +50,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> login(String username, String password) async {
     final user = await _api.login(username, password);
-    adminName = user['name'] ?? username;
+    _setUser(user, fallbackName: username);
     state = AuthState.loggedIn;
     notifyListeners();
   }

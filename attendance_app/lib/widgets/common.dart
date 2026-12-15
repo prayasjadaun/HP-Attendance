@@ -24,6 +24,7 @@ class StatusStyle {
     'holiday' => const StatusStyle('Holiday', AppColors.holiday, Iconsax.gift_copy),
     'weekly_off' => const StatusStyle('Week off', AppColors.weeklyOff, Iconsax.coffee_copy),
     'in_office' => const StatusStyle('In office', AppColors.primary, Iconsax.building_copy),
+    'on_break' => const StatusStyle('On break', AppColors.warning, Iconsax.coffee_copy),
     'not_marked' => const StatusStyle('Not marked', AppColors.notMarked, Iconsax.minus_cirlce_copy),
     'cancelled' => const StatusStyle('Cancelled', AppColors.notMarked, Iconsax.close_square_copy),
     _ => const StatusStyle('', AppColors.weeklyOff, Iconsax.minus_copy),

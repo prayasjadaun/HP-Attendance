@@ -281,4 +281,68 @@ class ApiService {
 
   Future<OfficeSettings> saveSettings(Map<String, dynamic> body) =>
       _call(() => _dio.put('/settings/', data: body), (d) => OfficeSettings.fromJson(d));
+
+  // ------------------------------------------------------------- company
+  Future<Company> company() => _call(() => _dio.get('/company/'), (d) => Company.fromJson(d));
+
+  Future<Company> saveCompany(Map<String, dynamic> body) =>
+      _call(() => _dio.put('/company/', data: body), (d) => Company.fromJson(d));
+
+  // -------------------------------------------------------- subscription
+  /// null when the company has no subscription record (no limits).
+  Future<Subscription?> subscription() => _call(
+    () => _dio.get('/subscription/'),
+    (d) => d == null || d == '' ? null : Subscription.fromJson(Map<String, dynamic>.from(d)),
+  );
+
+  Future<List<Plan>> plans() => _call(
+    () => _dio.get('/subscription/plans/'),
+    (d) => (d as List).map((e) => Plan.fromJson(e)).toList(),
+  );
+
+  // -------------------------------------------------------- integrations
+  Future<List<ProviderInfo>> providers() => _call(
+    () => _dio.get('/integrations/providers/'),
+    (d) => (d as List).map((e) => ProviderInfo.fromJson(e)).toList(),
+  );
+
+  Future<List<Integration>> integrations() => _call(
+    () => _dio.get('/integrations/'),
+    (d) => (d as List).map((e) => Integration.fromJson(e)).toList(),
+  );
+
+  Future<Integration> integration(int id) =>
+      _call(() => _dio.get('/integrations/$id/'), (d) => Integration.fromJson(d));
+
+  Future<Integration> saveIntegration(Map<String, dynamic> body, {int? id}) => _call(
+    () => id == null ? _dio.post('/integrations/', data: body) : _dio.patch('/integrations/$id/', data: body),
+    (d) => Integration.fromJson(d),
+  );
+
+  /// Switches it off when it already has punches (history is kept).
+  Future<void> deleteIntegration(int id) => _call(() => _dio.delete('/integrations/$id/'), (_) {});
+
+  /// (ok, message)
+  Future<(bool, String)> testIntegration(int id) => _call(
+    () => _dio.post('/integrations/$id/test/'),
+    (d) => (d['ok'] == true, '${d['detail'] ?? ''}'),
+  );
+
+  Future<SyncResult> syncIntegration(int id) => _call(
+    () => _dio.post('/integrations/$id/sync/'),
+    (d) => SyncResult(Map<String, dynamic>.from(d)),
+  );
+
+  Future<List<UnmappedId>> unmappedIds(int id) => _call(
+    () => _dio.get('/integrations/$id/unmapped/'),
+    (d) => (d as List).map((e) => UnmappedId.fromJson(e)).toList(),
+  );
+
+  Future<List<RawPunch>> rawPunches(int id, {DateTime? date, int? employeeId}) => _call(
+    () => _dio.get('/integrations/$id/punches/', queryParameters: {
+      if (date != null) 'date': Fmt.apiDate(date),
+      'employee': ?employeeId,
+    }),
+    (d) => (d as List).map((e) => RawPunch.fromJson(e)).toList(),
+  );
 }

@@ -562,11 +562,15 @@ class _EmployeeRow extends StatelessWidget {
       );
     } else if (a.isPresent) {
       status = a.isInOffice && isToday
-          ? (a.isLate ? 'late' : 'in_office')
+          ? (a.isOnBreak ? 'on_break' : (a.isLate ? 'late' : 'in_office'))
           : a.status;
       line = a.isInOffice
-          ? (a.isLate ? 'Late by ${Fmt.minutes(a.lateMinutes)}' : 'On time')
+          ? (a.isOnBreak
+                ? 'On break'
+                : (a.isLate ? 'Late by ${Fmt.minutes(a.lateMinutes)}' : 'On time'))
           : 'Worked ${Fmt.minutes(a.workedMinutes)}';
+      if (a.breakMinutes > 0) line = '$line  |  break ${Fmt.minutes(a.breakMinutes)}';
+      if (a.fromDevice) line = '$line  |  device';
       if (a.leaveCode != null) line = '$line  |  ${a.leaveCode} half day';
       trailing = Column(
         crossAxisAlignment: CrossAxisAlignment.end,

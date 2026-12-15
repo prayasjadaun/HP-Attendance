@@ -16,8 +16,11 @@ import '../theme/app_text_styles.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/common.dart';
 import '../widgets/home_app_bar.dart';
+import 'company_screen.dart';
 import 'employees_screen.dart';
 import 'holidays_screen.dart';
+import 'integrations_screen.dart';
+import 'subscription_screen.dart';
 import 'leave_types_screen.dart';
 import 'server_sheet.dart';
 import '../widgets/pickers.dart';
@@ -34,6 +37,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _api = ApiService.instance;
   OfficeSettings? _s;
+  Subscription? _sub;
   String? _error;
 
   static const _days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -45,7 +49,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _load();
   }
 
+  Future<void> _loadSubscription() async {
+    try {
+      final sub = await _api.subscription();
+      if (mounted) setState(() => _sub = sub);
+    } on ApiException {
+      // Not important enough to show an error here.
+    }
+  }
+
+  String? get _planValue {
+    final s = _sub;
+    if (s == null) return null;
+    if (!s.isUsable) return 'Expired';
+    if (s.isTrial) return s.daysLeft == null ? 'Trial' : 'Trial  ${s.daysLeft}d';
+    return s.plan?.name ?? 'Active';
+  }
+
+  void _open(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+
   Future<void> _load() async {
+    _loadSubscription();
     try {
       final s = await _api.settings();
       if (mounted) {
@@ -159,7 +183,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'Administrator  |  marks everyone\'s attendance',
+                                  [
+                                    roleLabel(auth.role),
+                                    if (auth.companyName.isNotEmpty) auth.companyName,
+                                  ].join('  |  '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: AppTextStyles.caption.copyWith(
                                     color: AppColors.inkMuted,
                                   ),
@@ -169,6 +198,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    const SectionLabel('Company'),
+                    GroupedList(
+                      children: [
+                        GroupedTile(
+                          icon: Iconsax.building_4_copy,
+                          title: 'Company profile',
+                          subtitle: auth.companyName.isEmpty ? 'Name, address, GSTIN' : auth.companyName,
+                          onTap: () => _open(const CompanyScreen()),
+                        ),
+                        GroupedTile(
+                          icon: Iconsax.crown_1_copy,
+                          iconColor: _sub != null && !_sub!.isUsable ? AppColors.error : AppColors.warning,
+                          title: 'Subscription',
+                          subtitle: 'Plan, days left, employee limit',
+                          value: _planValue,
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
+                            );
+                            _loadSubscription();
+                          },
+                        ),
+                        GroupedTile(
+                          icon: Iconsax.finger_scan_copy,
+                          iconColor: AppColors.success,
+                          title: 'Biometric devices',
+                          subtitle: 'Fingerprint / face punches, automatically',
+                          onTap: () => _open(const IntegrationsScreen()),
+                        ),
+                      ],
                     ),
                     const SectionLabel('Team & leave'),
                     GroupedList(

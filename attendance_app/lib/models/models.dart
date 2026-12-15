@@ -13,11 +13,16 @@ class Employee {
     this.phone = '',
     this.email = '',
     this.joiningDate,
+    this.biometricId = '',
     this.isActive = true,
   });
 
   final int id;
   final String empCode;
+
+  /// The employee's ID on the company's biometric / face device system.
+  /// Empty = device punches are matched by [empCode].
+  final String biometricId;
   final String name;
   final String designation;
   final String department;
@@ -44,7 +49,27 @@ class Employee {
     joiningDate: j['joining_date'] == null
         ? null
         : DateTime.parse(j['joining_date']),
+    biometricId: j['biometric_id'] ?? '',
     isActive: j['is_active'] ?? true,
+  );
+
+  /// The ID the device system uses for this employee.
+  String get deviceId => biometricId.isNotEmpty ? biometricId : empCode;
+}
+
+/// One break inside a day; [end] is null while the employee is still on it.
+class AttendanceBreak {
+  AttendanceBreak({required this.start, this.end, this.minutes = 0});
+  final DateTime start;
+  final DateTime? end;
+  final int minutes;
+
+  bool get isOpen => end == null;
+
+  factory AttendanceBreak.fromJson(Map<String, dynamic> j) => AttendanceBreak(
+    start: _dt(j['start'])!,
+    end: _dt(j['end']),
+    minutes: _i(j['minutes']),
   );
 }
 
@@ -64,10 +89,20 @@ class Attendance {
     this.markedBy,
     this.leaveCode,
     this.leaveIsHalfDay = false,
+    this.breakMinutes = 0,
+    this.breaks = const [],
+    this.source = 'manual',
   });
 
   final int id;
   final DateTime date;
+  final int breakMinutes;
+  final List<AttendanceBreak> breaks;
+
+  /// 'manual' (marked in the app) or 'device' (from the biometric system).
+  final String source;
+  bool get fromDevice => source == 'device';
+  bool get isOnBreak => isInOffice && breaks.any((b) => b.isOpen);
   final String? leaveCode;
   final bool leaveIsHalfDay;
   final String status;
@@ -101,6 +136,11 @@ class Attendance {
     markedBy: j['marked_by_name'],
     leaveCode: j['leave_code'],
     leaveIsHalfDay: j['leave_is_half_day'] ?? false,
+    breakMinutes: _i(j['break_minutes']),
+    breaks: ((j['breaks'] as List?) ?? [])
+        .map((e) => AttendanceBreak.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+    source: j['source'] ?? 'manual',
   );
 
   bool get isOnFullLeave => leaveCode != null && !leaveIsHalfDay && punchIn == null;
@@ -229,6 +269,7 @@ class ReportDay {
   String? get punchOut => raw['punch_out'];
   int get lateMinutes => _i(raw['late_minutes']);
   int get workedMinutes => _i(raw['worked_minutes']);
+  int get breakMinutes => _i(raw['break_minutes']);
   int get overtimeMinutes => _i(raw['overtime_minutes']);
   String get note => raw['note'] ?? '';
   String get weekday => raw['weekday'] ?? '';
@@ -460,4 +501,289 @@ class BulkLeaveResult {
     }
     return null;
   }
+}
+
+
+// ──────────────────────────────────────────────────────────── company
+
+class Company {
+  Company({
+    required this.id,
+    required this.name,
+    this.address = '',
+    this.phone = '',
+    this.email = '',
+    this.gstin = '',
+  });
+
+  final int id;
+  final String name;
+  final String address;
+  final String phone;
+  final String email;
+  final String gstin;
+
+  factory Company.fromJson(Map<String, dynamic> j) => Company(
+    id: j['id'],
+    name: j['name'] ?? '',
+    address: j['address'] ?? '',
+    phone: j['phone'] ?? '',
+    email: j['email'] ?? '',
+    gstin: j['gstin'] ?? '',
+  );
+}
+
+// ─────────────────────────────────────────────────────── subscription
+
+class Plan {
+  Plan({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.priceMonthly = 0,
+    this.priceYearly,
+    this.maxEmployees,
+    this.features = const [],
+  });
+
+  final int id;
+  final String name;
+  final String description;
+  final double priceMonthly;
+  final double? priceYearly;
+
+  /// null = unlimited.
+  final int? maxEmployees;
+  final List<String> features;
+
+  factory Plan.fromJson(Map<String, dynamic> j) => Plan(
+    id: j['id'],
+    name: j['name'] ?? '',
+    description: j['description'] ?? '',
+    priceMonthly: double.tryParse('${j['price_monthly']}') ?? 0,
+    priceYearly: j['price_yearly'] == null ? null : double.tryParse('${j['price_yearly']}'),
+    maxEmployees: j['max_employees'],
+    features: ((j['features'] as List?) ?? []).map((e) => '$e').toList(),
+  );
+}
+
+class Subscription {
+  Subscription({
+    required this.status,
+    required this.statusLabel,
+    this.plan,
+    this.billingCycle = 'monthly',
+    this.endsAt,
+    this.daysLeft,
+    this.isUsable = true,
+    this.maxEmployees,
+    this.activeEmployees = 0,
+  });
+
+  /// trial / active / past_due / expired / cancelled
+  final String status;
+  final String statusLabel;
+
+  /// null = no plan attached (trial or older account): no limits.
+  final Plan? plan;
+  final String billingCycle;
+
+  /// null = never ends.
+  final DateTime? endsAt;
+  final int? daysLeft;
+  final bool isUsable;
+  final int? maxEmployees;
+  final int activeEmployees;
+
+  bool get isTrial => status == 'trial';
+
+  factory Subscription.fromJson(Map<String, dynamic> j) => Subscription(
+    status: j['status'] ?? 'active',
+    statusLabel: j['status_label'] ?? '',
+    plan: j['plan'] == null ? null : Plan.fromJson(Map<String, dynamic>.from(j['plan'])),
+    billingCycle: j['billing_cycle'] ?? 'monthly',
+    endsAt: _dt(j['ends_at']),
+    daysLeft: j['days_left'],
+    isUsable: j['is_usable'] ?? true,
+    maxEmployees: j['max_employees'],
+    activeEmployees: _i(j['active_employees']),
+  );
+}
+
+// ─────────────────────────────────────────────────────── integrations
+
+class ProviderField {
+  ProviderField({
+    required this.name,
+    required this.label,
+    this.required = true,
+    this.secret = false,
+    this.help = '',
+    this.kind = 'text',
+  });
+  final String name;
+  final String label;
+  final bool required;
+  final bool secret;
+  final String help;
+
+  /// text / url / number / bool
+  final String kind;
+  bool get isSwitch => kind == 'bool';
+
+  factory ProviderField.fromJson(Map<String, dynamic> j) => ProviderField(
+    name: j['name'],
+    label: j['label'] ?? j['name'],
+    required: j['required'] ?? true,
+    secret: j['secret'] ?? false,
+    help: j['help'] ?? '',
+    kind: j['kind'] ?? 'text',
+  );
+}
+
+/// A biometric / face device vendor the server can talk to.
+class ProviderInfo {
+  ProviderInfo({
+    required this.key,
+    required this.label,
+    this.description = '',
+    this.supportsPull = true,
+    this.supportsWebhook = false,
+    this.fields = const [],
+  });
+
+  final String key;
+  final String label;
+  final String description;
+  final bool supportsPull;
+  final bool supportsWebhook;
+  final List<ProviderField> fields;
+
+  factory ProviderInfo.fromJson(Map<String, dynamic> j) => ProviderInfo(
+    key: j['key'],
+    label: j['label'] ?? j['key'],
+    description: j['description'] ?? '',
+    supportsPull: j['supports_pull'] ?? true,
+    supportsWebhook: j['supports_webhook'] ?? false,
+    fields: ((j['config_fields'] as List?) ?? [])
+        .map((e) => ProviderField.fromJson(Map<String, dynamic>.from(e)))
+        .toList(),
+  );
+}
+
+class Integration {
+  Integration({
+    required this.id,
+    required this.provider,
+    required this.providerLabel,
+    this.name = '',
+    this.config = const {},
+    this.isActive = true,
+    this.syncIntervalMinutes = 5,
+    this.supportsWebhook = false,
+    this.webhookUrl,
+    this.lastRunAt,
+    this.lastSuccessAt,
+    this.lastPunchAt,
+    this.lastStatus = 'new',
+    this.lastError = '',
+    this.unmappedCount = 0,
+  });
+
+  final int id;
+  final String provider;
+  final String providerLabel;
+  final String name;
+
+  /// Settings as the server returns them (secret values masked).
+  final Map<String, dynamic> config;
+  final bool isActive;
+  final int syncIntervalMinutes;
+  final bool supportsWebhook;
+  final String? webhookUrl;
+  final DateTime? lastRunAt;
+  final DateTime? lastSuccessAt;
+  final DateTime? lastPunchAt;
+
+  /// new / ok / error
+  final String lastStatus;
+  final String lastError;
+  final int unmappedCount;
+
+  String get title => name.isNotEmpty ? name : providerLabel;
+  bool get hasError => lastStatus == 'error';
+
+  factory Integration.fromJson(Map<String, dynamic> j) => Integration(
+    id: j['id'],
+    provider: j['provider'] ?? '',
+    providerLabel: j['provider_label'] ?? j['provider'] ?? '',
+    name: j['name'] ?? '',
+    config: Map<String, dynamic>.from(j['config'] ?? {}),
+    isActive: j['is_active'] ?? true,
+    syncIntervalMinutes: _i(j['sync_interval_minutes']),
+    supportsWebhook: j['supports_webhook'] ?? false,
+    webhookUrl: j['webhook_url'],
+    lastRunAt: _dt(j['last_run_at']),
+    lastSuccessAt: _dt(j['last_success_at']),
+    lastPunchAt: _dt(j['last_punch_at']),
+    lastStatus: j['last_status'] ?? 'new',
+    lastError: j['last_error'] ?? '',
+    unmappedCount: _i(j['unmapped_count']),
+  );
+}
+
+/// A device ID that sent punches but matches no employee yet.
+class UnmappedId {
+  UnmappedId({required this.externalId, required this.punches, this.lastPunchAt});
+  final String externalId;
+  final int punches;
+  final DateTime? lastPunchAt;
+
+  factory UnmappedId.fromJson(Map<String, dynamic> j) => UnmappedId(
+    externalId: '${j['external_employee_id']}',
+    punches: _i(j['punches']),
+    lastPunchAt: _dt(j['last_punch_at']),
+  );
+}
+
+/// A punch exactly as the vendor sent it.
+class RawPunch {
+  RawPunch({required this.id, required this.externalId, required this.at, this.type = 'unknown', this.employeeId, this.employeeName});
+  final int id;
+  final String externalId;
+  final DateTime at;
+  final String type;
+  final int? employeeId;
+  final String? employeeName;
+
+  String get typeLabel => switch (type) {
+    'in' => 'Punch in',
+    'out' => 'Punch out',
+    'break_out' => 'Break start',
+    'break_in' => 'Break end',
+    _ => 'Punch',
+  };
+
+  factory RawPunch.fromJson(Map<String, dynamic> j) => RawPunch(
+    id: j['id'],
+    externalId: '${j['external_employee_id']}',
+    at: _dt(j['punched_at'])!,
+    type: j['punch_type'] ?? 'unknown',
+    employeeId: j['employee'],
+    employeeName: j['employee_name'],
+  );
+}
+
+class SyncResult {
+  SyncResult(this.raw);
+  final Map<String, dynamic> raw;
+  int get received => _i(raw['received']);
+  int get added => _i(raw['new']);
+  int get unmapped => _i(raw['unmapped']);
+  int get daysUpdated => _i(raw['days_updated']);
+
+  String get summary => added == 0
+      ? 'No new punches'
+      : '$added new punch${added == 1 ? '' : 'es'}, $daysUpdated day${daysUpdated == 1 ? '' : 's'} updated'
+          '${unmapped > 0 ? ', $unmapped not linked' : ''}';
 }
