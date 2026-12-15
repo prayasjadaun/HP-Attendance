@@ -7,7 +7,7 @@ class ApiConfig {
   ApiConfig._();
 
   static const String _override = String.fromEnvironment('API_URL');
-  static const String defaultUrl = 'http://127.0.0.1:8000/api';
+  static const String defaultUrl = 'http://192.168.1.8:8000/api';
   static const _key = 'server_url';
 
   static String baseUrl = _override.isNotEmpty ? _override : defaultUrl;

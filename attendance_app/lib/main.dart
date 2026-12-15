@@ -9,6 +9,7 @@ import 'theme/app_theme.dart';
 import 'views/login_screen.dart';
 import 'views/shell_screen.dart';
 import 'views/splash_screen.dart';
+import 'widgets/keyboard_dismisser.dart';
 
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
@@ -67,6 +68,8 @@ class _AttendanceAppState extends State<AttendanceApp> {
       title: 'HP Presence',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      builder: (context, child) =>
+          KeyboardDismisser(child: child ?? const SizedBox.shrink()),
       home: AnimatedSwitcher(
         duration: const Duration(milliseconds: 450),
         switchInCurve: Curves.easeOutCubic,
