@@ -261,11 +261,11 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _applyLeave({DateTime? date}) async {
+  Future<void> _applyLeave({DateTime? date, bool wfh = false}) async {
     final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => ApplyLeaveScreen(employee: _employee, initialDate: date),
+        builder: (_) => ApplyLeaveScreen(employee: _employee, initialDate: date, wfh: wfh),
       ),
     );
     if (saved == true) _refreshAll();
@@ -434,6 +434,13 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
             title: 'Add leave',
             subtitle: 'Today or any future dates',
             onTap: () => _applyLeave(date: DateTime.now()),
+          ),
+          GroupedTile(
+            icon: Iconsax.home_wifi_copy,
+            iconColor: AppColors.wfh,
+            title: 'Give work from home',
+            subtitle: 'Counted as present, no punching',
+            onTap: () => _applyLeave(date: DateTime.now(), wfh: true),
           ),
           GroupedTile(
             icon: Iconsax.calendar_add_copy,
@@ -616,6 +623,24 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
 
   Widget _punchCard() {
     final t = _today;
+
+    // Work from home: present, no punching.
+    if (t != null && t.isWfh) {
+      return _darkCard(
+        children: [
+          _cardHeader('wfh', label: 'Work from home'),
+          18.vGap,
+          const Icon(Iconsax.home_wifi_copy, color: AppColors.wfh, size: 34),
+          12.vGap,
+          Text('${_employee.name.split(' ').first} is working from home today', style: AppTextStyles.title.copyWith(color: Colors.white)),
+          4.vGap,
+          Text(
+            '${t.note.isNotEmpty ? '${t.note}. ' : ''}Counted as present. To punch in, cancel the work from home from the Leaves tab.',
+            style: AppTextStyles.caption.copyWith(color: AppColors.inkMuted),
+          ),
+        ],
+      );
+    }
 
     // Full-day leave: no punching.
     if (t != null && t.isOnFullLeave) {
@@ -800,6 +825,8 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
                 AppCard(
                   child: Column(
                     children: [
+                      if (s.wfh > 0)
+                        InfoRow(icon: Iconsax.home_wifi_copy, label: 'Work from home', value: '${s.wfh} day${s.wfh == 1 ? '' : 's'} (in present)'),
                       InfoRow(icon: Iconsax.timer_copy, label: 'Total worked', value: Fmt.minutes(s.totalWorked)),
                       InfoRow(icon: Iconsax.chart_copy, label: 'Average per day', value: Fmt.minutes(s.avgWorked)),
                       InfoRow(icon: Iconsax.login_copy, label: 'Average punch in', value: Fmt.hhmm(s.avgPunchIn)),
@@ -888,7 +915,10 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
                           Text(
                             d.punchIn != null
                                 ? '${Fmt.hhmm(d.punchIn)}  -  ${d.punchOut != null ? Fmt.hhmm(d.punchOut) : 'in office'}'
-                                : d.holidayName ?? (d.leaveCode != null ? '${d.leaveCode} leave' : StatusStyle.of(d.status).label),
+                                : d.holidayName ??
+                                    (d.status == 'wfh'
+                                        ? 'Work from home'
+                                        : (d.leaveCode != null ? '${d.leaveCode} leave' : StatusStyle.of(d.status).label)),
                             style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700, fontSize: 13),
                           ),
                           Text(
@@ -955,7 +985,21 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
           ),
         ),
       12.vGap,
-      ElevatedButton.icon(onPressed: () => _applyLeave(), icon: const Icon(Iconsax.add_copy, size: 20), label: const Text('Add leave')),
+      Row(
+        children: [
+          Expanded(
+            child: ElevatedButton.icon(onPressed: () => _applyLeave(), icon: const Icon(Iconsax.add_copy, size: 20), label: const Text('Add leave')),
+          ),
+          8.hGap,
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => _applyLeave(wfh: true),
+              icon: const Icon(Iconsax.home_wifi_copy, size: 20),
+              label: const Text('Work from home'),
+            ),
+          ),
+        ],
+      ),
       SectionLabel('Leaves in $_year'),
       if (!_loadingLeaves && _leaves.isEmpty)
         const AppCard(

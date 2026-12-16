@@ -257,6 +257,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               _legend(AppColors.success, 'Present'),
               _legend(AppColors.absent, 'Absent'),
               _legend(AppColors.leave, 'Leave'),
+              _legend(AppColors.wfh, 'WFH'),
               _legend(AppColors.holiday, 'Holiday'),
             ],
           ),

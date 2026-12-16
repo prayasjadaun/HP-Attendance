@@ -240,6 +240,7 @@ class _Hero extends StatelessWidget {
       (s['on_time'] ?? 0, AppColors.onTime, 'On time'),
       (s['late'] ?? 0, AppColors.late, 'Late'),
       (s['half_day'] ?? 0, AppColors.halfDay, 'Half'),
+      (s['wfh'] ?? 0, AppColors.wfh, 'WFH'),
       ((s['leave'] ?? 0) + (s['absent'] ?? 0), AppColors.leave, 'Away'),
       (s['not_marked'] ?? 0, AppColors.inkRaised, 'Pending'),
     ];
@@ -289,7 +290,11 @@ class _Hero extends StatelessWidget {
                     ),
                     6.vGap,
                     Text(
-                      '${s['in_office'] ?? 0} in office  |  ${s['punched_out'] ?? 0} left',
+                      [
+                        '${s['in_office'] ?? 0} in office',
+                        '${s['punched_out'] ?? 0} left',
+                        if ((s['wfh'] ?? 0) > 0) '${s['wfh']} from home',
+                      ].join('  |  '),
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.inkMuted,
                       ),
@@ -533,6 +538,7 @@ class _Filters extends StatelessWidget {
           ),
           chip(EmployeeFilter.absent, s['absent'] ?? 0, 'Absent', AppColors.absent),
           chip(EmployeeFilter.onLeave, s['leave'] ?? 0, 'On leave', AppColors.leave),
+          chip(EmployeeFilter.wfh, s['wfh'] ?? 0, 'WFH', AppColors.wfh),
         ],
       ),
     );

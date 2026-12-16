@@ -19,13 +19,22 @@ import '../widgets/common.dart';
 import '../widgets/leave_widgets.dart';
 import '../widgets/pickers.dart';
 
-/// Admin records a leave for one or many employees. Pops `true` when saved.
-/// With one employee it shows that person's balances; with several it uses
-/// the bulk endpoint and previews every employee separately.
+/// Admin records a leave or work from home for one or many employees. Pops
+/// `true` when saved. With one employee it shows that person's balances; with
+/// several it uses the bulk endpoint and previews every employee separately.
+/// Work from home goes through the same API with a WFH-kind leave type.
 class ApplyLeaveScreen extends StatefulWidget {
-  const ApplyLeaveScreen({super.key, this.employee, this.initialDate});
+  const ApplyLeaveScreen({
+    super.key,
+    this.employee,
+    this.initialDate,
+    this.wfh = false,
+  });
   final Employee? employee;
   final DateTime? initialDate;
+
+  /// Open in work-from-home mode.
+  final bool wfh;
 
   @override
   State<ApplyLeaveScreen> createState() => _ApplyLeaveScreenState();
@@ -40,6 +49,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   List<LeaveType> _types = [];
   BulkLeaveResult? _bulk;
   int? _typeId;
+  late bool _wfh = widget.wfh;
   bool _halfDay = false;
   late DateTime _start = DateUtils.dateOnly(
     widget.initialDate ?? DateTime.now(),
@@ -55,6 +65,42 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
 
   Employee? get _employee => _employees.length == 1 ? _employees.first : null;
   bool get _multi => _employees.length > 1;
+
+  /// Types / balances of the current mode (leave or work from home).
+  List<LeaveType> get _modeTypes =>
+      _types.where((t) => t.isWfh == _wfh).toList();
+  List<LeaveBalance> get _modeBalances =>
+      _balances.where((b) => b.isWfh == _wfh).toList();
+
+  String get _what => _wfh ? 'work from home' : 'leave';
+
+  /// Keeps the chosen type inside the current mode.
+  void _pickDefaultType() {
+    if (_multi) {
+      final list = _modeTypes;
+      if (list.every((t) => t.id != _typeId)) {
+        _typeId = list.isEmpty ? null : list.first.id;
+      }
+    } else {
+      final list = _modeBalances;
+      if (list.every((b) => b.typeId != _typeId)) {
+        _typeId = list.isEmpty ? null : list.first.typeId;
+      }
+    }
+  }
+
+  void _setMode(bool wfh) {
+    if (wfh == _wfh) return;
+    setState(() {
+      _wfh = wfh;
+      if (wfh) _halfDay = false; // WFH is full days only
+      _preview = null;
+      _bulk = null;
+      _previewError = null;
+      _pickDefaultType();
+    });
+    _schedulePreview();
+  }
 
   @override
   void initState() {
@@ -79,13 +125,10 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       if (_multi) {
         if (_types.isEmpty)
           _types = (await _api.leaveTypes()).where((t) => t.isActive).toList();
-        if (_types.every((t) => t.id != _typeId))
-          _typeId = _types.isEmpty ? null : _types.first.id;
       } else {
         _balances = await _api.leaveBalance(_employee!.id, _start.year);
-        if (_balances.every((b) => b.typeId != _typeId))
-          _typeId = _balances.isEmpty ? null : _balances.first.typeId;
       }
+      _pickDefaultType();
     } on ApiException catch (e) {
       if (mounted) context.showSnack(e.message, isError: true);
     }
@@ -99,7 +142,10 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   }
 
   Future<void> _runPreview() async {
-    if (_employees.isEmpty || _typeId == null) return;
+    if (_employees.isEmpty || _typeId == null) {
+      if (mounted) setState(() => _preview = _bulk = null);
+      return;
+    }
     setState(() => _previewing = true);
     final end = _halfDay ? _start : _end;
     try {
@@ -162,7 +208,9 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   Future<void> _pickDate(bool isStart) async {
     final initial = isStart ? _start : _end;
     final d = await context.pickDate(
-      title: isStart ? 'Leave from' : 'Leave until',
+      title: _wfh
+          ? (isStart ? 'Work from home from' : 'Work from home until')
+          : (isStart ? 'Leave from' : 'Leave until'),
       initial: initial,
       first: DateTime(DateTime.now().year - 1),
       last: DateTime(DateTime.now().year + 1, 12, 31),
@@ -195,7 +243,11 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
         _reason.text.trim(),
       );
       if (!mounted) return;
-      context.showSnack('Leave added for ${_employee!.name}');
+      context.showSnack(
+        _wfh
+            ? 'Work from home given to ${_employee!.name}'
+            : 'Leave added for ${_employee!.name}',
+      );
       Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) context.showSnack(e.message, isError: true);
@@ -221,7 +273,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           _saving = false;
         });
         context.showSnack(
-          'No leave was added. See the list for reasons.',
+          'Nothing was added. See the list for reasons.',
           isError: true,
         );
         return;
@@ -240,7 +292,11 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           ),
         );
       } else {
-        context.showSnack('Leave added for ${r.okCount} employees');
+        context.showSnack(
+          _wfh
+              ? 'Work from home given to ${r.okCount} employees'
+              : 'Leave added for ${r.okCount} employees',
+        );
       }
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -250,14 +306,17 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
   }
 
   String get _saveLabel {
+    final base = _wfh ? 'Give work from home' : 'Add leave';
     if (_multi) {
       final b = _bulk;
-      if (b == null || b.days == null) return 'Add leave';
-      return 'Add ${Fmt.days(b.days!)} day leave for ${b.okCount}';
+      if (b == null || b.days == null) return base;
+      return _wfh
+          ? 'Give ${Fmt.days(b.days!)} day WFH to ${b.okCount}'
+          : 'Add ${Fmt.days(b.days!)} day leave for ${b.okCount}';
     }
-    return _preview == null
-        ? 'Add leave'
-        : 'Add ${Fmt.days(_preview!.days)} day leave';
+    if (_preview == null) return base;
+    final d = Fmt.days(_preview!.days);
+    return _wfh ? 'Give $d day work from home' : 'Add $d day leave';
   }
 
   @override
@@ -270,7 +329,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
         !_previewing &&
         !_saving;
     return Scaffold(
-      appBar: AppBar(title: const Text('Add leave')),
+      appBar: AppBar(title: Text(_wfh ? 'Work from home' : 'Add leave')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
@@ -279,28 +338,85 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           140,
         ),
         children: [
+          CupertinoSlidingSegmentedControl<bool>(
+            groupValue: _wfh,
+            thumbColor: AppColors.surface,
+            backgroundColor: AppColors.border,
+            padding: const EdgeInsets.all(3),
+            children: {
+              for (final (v, icon, label) in [
+                (false, Iconsax.airplane_copy, 'Leave'),
+                (true, Iconsax.home_wifi_copy, 'Work from home'),
+              ])
+                v: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 16,
+                        color: _wfh == v
+                            ? (v ? AppColors.wfh : AppColors.leave)
+                            : AppColors.textSecondary,
+                      ),
+                      6.hGap,
+                      Text(
+                        label,
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            },
+            onValueChanged: (v) => _setMode(v ?? false),
+          ),
+          if (_wfh) ...[
+            10.vGap,
+            Text(
+              'Work from home days count as present, not as leave. '
+              'The employee does not punch in on these days.',
+              style: AppTextStyles.caption.copyWith(fontSize: 11.5),
+            ),
+          ],
           SectionLabel(
             _multi ? 'Employees  |  ${_employees.length} selected' : 'Employee',
           ),
           _employeeCard(),
           if (_employees.isNotEmpty) ...[
             SectionLabel(
-              _multi ? 'Leave type' : 'Leave type  |  ${_start.year} balance',
+              _wfh
+                  ? (_multi ? 'Type' : 'Type  |  ${_start.year} used')
+                  : (_multi
+                        ? 'Leave type'
+                        : 'Leave type  |  ${_start.year} balance'),
             ),
             if (_loadingBalances && _balances.isEmpty && _types.isEmpty)
               const LoadingBlock(height: 110)
+            else if ((_multi ? _modeTypes.isEmpty : _modeBalances.isEmpty))
+              AppCard(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  _wfh
+                      ? 'No work from home type is active. Turn one on in Settings > Leave types.'
+                      : 'No leave type is active. Add one in Settings > Leave types.',
+                  style: AppTextStyles.caption,
+                ),
+              )
             else if (_multi)
               SizedBox(
                 height: 96,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  itemCount: _types.length,
+                  itemCount: _modeTypes.length,
                   separatorBuilder: (_, _) => 8.hGap,
                   itemBuilder: (_, i) => _TypeCard(
-                    type: _types[i],
-                    selected: _types[i].id == _typeId,
+                    type: _modeTypes[i],
+                    selected: _modeTypes[i].id == _typeId,
                     onTap: () {
-                      setState(() => _typeId = _types[i].id);
+                      setState(() => _typeId = _modeTypes[i].id);
                       _schedulePreview();
                     },
                   ),
@@ -311,50 +427,51 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                 height: 118,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  itemCount: _balances.length,
+                  itemCount: _modeBalances.length,
                   separatorBuilder: (_, _) => 8.hGap,
                   itemBuilder: (_, i) => LeaveBalanceCard(
-                    balance: _balances[i],
-                    selected: _balances[i].typeId == _typeId,
+                    balance: _modeBalances[i],
+                    selected: _modeBalances[i].typeId == _typeId,
                     onTap: () {
-                      setState(() => _typeId = _balances[i].typeId);
+                      setState(() => _typeId = _modeBalances[i].typeId);
                       _schedulePreview();
                     },
                   ),
                 ),
               ),
             const SectionLabel('Duration'),
-            CupertinoSlidingSegmentedControl<bool>(
-              groupValue: _halfDay,
-              thumbColor: AppColors.surface,
-              backgroundColor: AppColors.border,
-              padding: const EdgeInsets.all(3),
-              children: {
-                false: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  child: Text(
-                    'Full day(s)',
-                    style: AppTextStyles.body.copyWith(
-                      fontWeight: FontWeight.w700,
+            if (!_wfh)
+              CupertinoSlidingSegmentedControl<bool>(
+                groupValue: _halfDay,
+                thumbColor: AppColors.surface,
+                backgroundColor: AppColors.border,
+                padding: const EdgeInsets.all(3),
+                children: {
+                  false: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: Text(
+                      'Full day(s)',
+                      style: AppTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                true: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  child: Text(
-                    'Half day',
-                    style: AppTextStyles.body.copyWith(
-                      fontWeight: FontWeight.w700,
+                  true: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: Text(
+                      'Half day',
+                      style: AppTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-              },
-              onValueChanged: (v) {
-                setState(() => _halfDay = v ?? false);
-                _schedulePreview();
-              },
-            ),
-            12.vGap,
+                },
+                onValueChanged: (v) {
+                  setState(() => _halfDay = v ?? false);
+                  _schedulePreview();
+                },
+              ),
+            if (!_wfh) 12.vGap,
             Row(
               children: [
                 Expanded(
@@ -382,13 +499,15 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                 child: _BulkRows(rows: _bulk!.results),
               ),
             ],
-            const SectionLabel('Reason'),
+            SectionLabel(_wfh ? 'Note' : 'Reason'),
             TextField(
               controller: _reason,
               maxLength: 200,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                hintText: 'e.g. Fever, family function (optional)',
+              decoration: InputDecoration(
+                hintText: _wfh
+                    ? 'e.g. Internet installation, travel (optional)'
+                    : 'e.g. Fever, family function (optional)',
                 counterText: '',
               ),
             ),
@@ -453,7 +572,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
         ),
       );
       title = 'Choose employees';
-      subtitle = 'Pick one or select many for the same leave';
+      subtitle = 'Pick one or select many for the same $_what';
     } else if (_multi) {
       final shown = _employees.take(3).toList();
       leading = SizedBox(
@@ -583,6 +702,8 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
           : '${Fmt.days(p.remainingAfter!)} left after this';
       text = _halfDay
           ? 'Half day leave (0.5)  |  $left'
+          : _wfh
+          ? '${Fmt.days(p.days)} working day${p.days == 1 ? '' : 's'} from home (weekly offs and holidays skipped)'
           : '${Fmt.days(p.days)} working day${p.days == 1 ? '' : 's'} (weekly offs and holidays skipped)  |  $left';
     } else {
       return const SizedBox.shrink();

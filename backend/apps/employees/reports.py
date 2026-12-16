@@ -1,7 +1,7 @@
 """Attendance reports for any date range (a month, a week, a custom span).
 
 Every day in the range gets one status per employee:
-  on_time / late / half_day / absent / leave  -> from an Attendance row
+  on_time / late / half_day / absent / leave / wfh  -> from an Attendance row
   holiday / weekly_off                        -> from Holiday / OfficeSettings
   absent                                      -> past working day with no row
   not_marked                                  -> today, no row yet
@@ -24,6 +24,7 @@ DAY_CODES = {
     'half_day': 'HD',
     'absent': 'A',
     'leave': 'LV',
+    'wfh': 'WFH',
     'holiday': 'H',
     'weekly_off': 'WO',
     'not_marked': '-',
@@ -80,7 +81,8 @@ def _day_entry(day, record, holidays, office, employee, today):
         )
         if record.leave is not None:
             entry['leave_code'] = record.leave.leave_type.code
-            entry['leave_days'] = 0.5 if record.leave.is_half_day else 1
+            if not record.leave.leave_type.is_wfh:
+                entry['leave_days'] = 0.5 if record.leave.is_half_day else 1
         elif record.status == Attendance.STATUS_LEAVE:
             entry['leave_days'] = 1
     elif employee.tracking_start and day < employee.tracking_start:
@@ -105,6 +107,7 @@ def _summarise(days, office):
         'half_day': 0,
         'absent': 0,
         'leave': 0,
+        'wfh': 0,
         'holiday': 0,
         'weekly_off': 0,
     }
@@ -120,7 +123,7 @@ def _summarise(days, office):
         late_mins += d['late_minutes']
         overtime += d['overtime_minutes']
         leave_days += d['leave_days']
-        if d['leave_code']:
+        if d['leave_code'] and d['leave_days']:
             leave_by_type[d['leave_code']] = (
                 leave_by_type.get(d['leave_code'], 0) + d['leave_days']
             )
@@ -128,7 +131,8 @@ def _summarise(days, office):
             h, m = map(int, d['punch_in'].split(':'))
             in_minutes.append(h * 60 + m)
 
-    present = counts['on_time'] + counts['late'] + counts['half_day']
+    punched = counts['on_time'] + counts['late'] + counts['half_day']
+    present = punched + counts['wfh']
     working_days = present + counts['absent'] + counts['leave']
     effective_present = present - counts['half_day'] * 0.5
     avg_in = None
@@ -143,7 +147,7 @@ def _summarise(days, office):
         if working_days
         else 0,
         'total_worked_minutes': worked,
-        'avg_worked_minutes': round(worked / present) if present else 0,
+        'avg_worked_minutes': round(worked / punched) if punched else 0,
         'expected_minutes': working_days * office.shift_minutes,
         'total_late_minutes': late_mins,
         'total_overtime_minutes': overtime,
@@ -200,6 +204,7 @@ def build_report(start, end, company, employees=None):
         'half_day',
         'absent',
         'leave',
+        'wfh',
         'leave_days',
         'total_worked_minutes',
         'total_late_minutes',

@@ -57,9 +57,30 @@ class _LeavesScreenState extends State<LeavesScreen> {
   }
 
   Future<void> _add() async {
+    final wfh = await showAppActionSheet<bool>(
+      context,
+      title: 'What do you want to add?',
+      options: const [
+        SheetOption(
+          label: 'Leave',
+          subtitle: 'CL, SL, EL... taken from the balance',
+          value: false,
+          icon: Iconsax.airplane_copy,
+          color: AppColors.leave,
+        ),
+        SheetOption(
+          label: 'Work from home',
+          subtitle: 'Counted as present, no punching',
+          value: true,
+          icon: Iconsax.home_wifi_copy,
+          color: AppColors.wfh,
+        ),
+      ],
+    );
+    if (wfh == null || !mounted) return;
     final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => const ApplyLeaveScreen()),
+      MaterialPageRoute(builder: (_) => ApplyLeaveScreen(wfh: wfh)),
     );
     if (saved == true && mounted) {
       _load();
@@ -85,8 +106,10 @@ class _LeavesScreenState extends State<LeavesScreen> {
       ..sort((a, b) => a.start.compareTo(b.start));
     final past = active.where((l) => l.end.isBefore(today)).toList();
     final cancelled = _all.where((l) => l.isCancelled).toList();
-    final daysThisYear = active.fold<double>(0, (s, l) => s + l.days);
-    final thisMonth = active
+    // Work from home is not leave: keep it out of the leave-day totals.
+    final leavesOnly = active.where((l) => !l.isWfh);
+    final daysThisYear = leavesOnly.fold<double>(0, (s, l) => s + l.days);
+    final thisMonth = leavesOnly
         .where(
           (l) => l.start.month == today.month && l.start.year == today.year,
         )
@@ -206,7 +229,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
                     TextField(
                       onChanged: (v) => setState(() => _q = v),
                       decoration: const InputDecoration(
-                        hintText: 'Search employee or type (CL, SL...)',
+                        hintText: 'Search employee or type (CL, SL, WFH...)',
                         prefixIcon: Icon(
                           Iconsax.search_normal_1_copy,
                           size: 19,
@@ -276,7 +299,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'ON LEAVE TODAY',
+            'AWAY / WFH TODAY',
             style: AppTextStyles.overline.copyWith(color: AppColors.inkMuted),
           ),
           8.vGap,
@@ -334,8 +357,8 @@ class _LeavesScreenState extends State<LeavesScreen> {
           Row(
             children: [
               _stat('$upcoming', 'Upcoming'),
-              _stat(Fmt.days(month), 'Days this month'),
-              _stat(Fmt.days(year), 'Days in $_year'),
+              _stat(Fmt.days(month), 'Leave days this month'),
+              _stat(Fmt.days(year), 'Leave days in $_year'),
             ],
           ),
         ],

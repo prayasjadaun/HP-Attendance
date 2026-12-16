@@ -13,6 +13,8 @@ DEFAULT_LEAVE_TYPES = [
     ('Earned Leave', 'EL', 15, True),
     ('Leave Without Pay', 'LWP', None, False),
 ]
+# Work from home is given like a leave, but the day counts as present.
+DEFAULT_WFH_TYPE = ('Work From Home', 'WFH')
 
 
 def setup_company_defaults(company):
@@ -24,6 +26,18 @@ def setup_company_defaults(company):
             code=code,
             defaults={'name': name, 'annual_quota': quota, 'is_paid': paid},
         )
+    ensure_wfh_type(company)
+
+
+def ensure_wfh_type(company):
+    if LeaveType.objects.filter(company=company, is_wfh=True).exists():
+        return
+    name, code = DEFAULT_WFH_TYPE
+    if LeaveType.objects.filter(company=company, code=code).exists():
+        return  # the code is taken by a custom type; admin can add one
+    LeaveType.objects.create(
+        company=company, name=name, code=code, annual_quota=None, is_paid=True, is_wfh=True
+    )
 
 
 class OfficeSettings(models.Model):
@@ -130,14 +144,18 @@ class Attendance(models.Model):
     STATUS_HALF_DAY = 'half_day'
     STATUS_ABSENT = 'absent'
     STATUS_LEAVE = 'leave'
+    STATUS_WFH = 'wfh'
     STATUS_CHOICES = [
         (STATUS_ON_TIME, 'On time'),
         (STATUS_LATE, 'Late'),
         (STATUS_HALF_DAY, 'Half day'),
         (STATUS_ABSENT, 'Absent'),
         (STATUS_LEAVE, 'Leave'),
+        (STATUS_WFH, 'Work from home'),
     ]
-    PRESENT_STATUSES = {STATUS_ON_TIME, STATUS_LATE, STATUS_HALF_DAY}
+    PRESENT_STATUSES = {STATUS_ON_TIME, STATUS_LATE, STATUS_HALF_DAY, STATUS_WFH}
+    # Days with no punches of their own (worked time etc. stay at zero).
+    NO_PUNCH_STATUSES = {STATUS_ABSENT, STATUS_LEAVE, STATUS_WFH}
 
     SOURCE_MANUAL = 'manual'
     SOURCE_DEVICE = 'device'
@@ -190,7 +208,7 @@ class Attendance(models.Model):
 
     def recalculate(self, office=None):
         """Derive late / worked / overtime / status from the punch times."""
-        if self.status in (self.STATUS_ABSENT, self.STATUS_LEAVE):
+        if self.status in self.NO_PUNCH_STATUSES:
             self.is_late = False
             self.late_minutes = 0
             self.worked_minutes = 0
@@ -270,6 +288,8 @@ class LeaveType(models.Model):
         help_text='Days per calendar year. Empty = no limit.',
     )
     is_paid = models.BooleanField(default=True)
+    # Work from home: the days count as present, not as leave.
+    is_wfh = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
 
     class Meta:

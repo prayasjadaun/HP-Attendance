@@ -21,6 +21,7 @@ class StatusStyle {
     'half_day' => const StatusStyle('Half day', AppColors.halfDay, Iconsax.clock_copy),
     'absent' => const StatusStyle('Absent', AppColors.absent, Iconsax.close_circle_copy),
     'leave' => const StatusStyle('On leave', AppColors.leave, Iconsax.airplane_copy),
+    'wfh' => const StatusStyle('Work from home', AppColors.wfh, Iconsax.home_wifi_copy),
     'holiday' => const StatusStyle('Holiday', AppColors.holiday, Iconsax.gift_copy),
     'weekly_off' => const StatusStyle('Week off', AppColors.weeklyOff, Iconsax.coffee_copy),
     'in_office' => const StatusStyle('In office', AppColors.primary, Iconsax.building_copy),

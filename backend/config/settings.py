@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import sys
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -147,4 +148,23 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'apps.organization.tenancy.IsCompanyMember',
     ],
+}
+
+# Terminal output: one line per API request (see apps.core.middleware), plus errors.
+API_LOG_CONSOLE = DEBUG and 'test' not in sys.argv[1:2]
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'api': {'format': '[{asctime}] {levelname} {message}', 'style': '{', 'datefmt': '%H:%M:%S'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler'},
+        'api_console': {'class': 'logging.StreamHandler', 'formatter': 'api'},
+    },
+    'loggers': {
+        'api': {'handlers': ['api_console'], 'level': 'INFO' if DEBUG else 'WARNING', 'propagate': False},
+        'apps': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+        'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
+    },
 }

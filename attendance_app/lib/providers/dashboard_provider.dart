@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 
-enum EmployeeFilter { all, inOffice, late, notMarked, punchedOut, absent, onLeave }
+enum EmployeeFilter { all, inOffice, late, notMarked, punchedOut, absent, onLeave, wfh }
 
 class DashboardProvider extends ChangeNotifier {
   final _api = ApiService.instance;
@@ -51,7 +51,8 @@ class DashboardProvider extends ChangeNotifier {
         EmployeeFilter.notMarked => a == null,
         EmployeeFilter.punchedOut => a != null && a.isPunchedOut,
         EmployeeFilter.absent => a != null && a.status == 'absent',
-        EmployeeFilter.onLeave => a != null && (a.status == 'leave' || a.leaveCode != null),
+        EmployeeFilter.onLeave => a != null && !a.isWfh && (a.status == 'leave' || a.leaveCode != null),
+        EmployeeFilter.wfh => a != null && a.isWfh,
       };
       if (!matchesFilter) return false;
       if (q.isEmpty) return true;

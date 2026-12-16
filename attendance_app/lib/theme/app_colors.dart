@@ -29,6 +29,7 @@ class AppColors {
   static const Color halfDay = Color(0xFFCA8A04);
   static const Color absent = error;
   static const Color leave = Color(0xFF0EA5E9);
+  static const Color wfh = Color(0xFF14B8A6); // teal: present, from home
   static const Color holiday = Color(0xFFA855F7);
   static const Color weeklyOff = Color(0xFFA1A4B8);
   static const Color notMarked = Color(0xFF8A8DA3);

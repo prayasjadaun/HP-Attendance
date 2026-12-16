@@ -20,6 +20,7 @@ CODE_FILLS = {
     'HD': 'FFF4C2',
     'A': 'F8D4D4',
     'LV': 'DCE6F5',
+    'WFH': 'D5F0EE',
     'H': 'E9DDF7',
     'WO': 'EEEEEE',
 }
@@ -61,7 +62,7 @@ def build_workbook(report):
     )
     headers = [
         'Emp Code', 'Name', 'Department', 'Working Days', 'Present', 'On Time',
-        'Late', 'Half Day', 'Absent', 'Leave', 'Leave Days', 'Holidays', 'Weekly Off',
+        'Late', 'Half Day', 'Absent', 'Leave', 'Leave Days', 'WFH', 'Holidays', 'Weekly Off',
         'Attendance %', 'Total Worked', 'Avg / Day', 'Total Late',
         'Overtime', 'Avg Punch In',
     ]
@@ -72,7 +73,7 @@ def build_workbook(report):
         values = [
             e['emp_code'], e['name'], e['department'], s['working_days'],
             s['present'], s['on_time'], s['late'], s['half_day'], s['absent'],
-            s['leave'], s['leave_days'], s['holiday'], s['weekly_off'], s['attendance_percent'],
+            s['leave'], s['leave_days'], s['wfh'], s['holiday'], s['weekly_off'], s['attendance_percent'],
             hours(s['total_worked_minutes']), hours(s['avg_worked_minutes']),
             hours(s['total_late_minutes']), hours(s['total_overtime_minutes']),
             s['avg_punch_in'] or '-',
@@ -94,7 +95,7 @@ def build_workbook(report):
         1,
         ['Emp Code', 'Name']
         + [f"{d['date'][8:10]}/{d['date'][5:7]}\n{d['weekday']}" for d in days]
-        + ['P', 'L', 'HD', 'A', 'LV'],
+        + ['P', 'L', 'HD', 'A', 'LV', 'WFH'],
     )
     ws.row_dimensions[1].height = 30
     for r, item in enumerate(report['employees'], start=2):
@@ -108,7 +109,7 @@ def build_workbook(report):
             cell.border = BORDER
             if code in CODE_FILLS:
                 cell.fill = PatternFill('solid', fgColor=CODE_FILLS[code])
-        tail = [s['on_time'], s['late'], s['half_day'], s['absent'], s['leave']]
+        tail = [s['on_time'], s['late'], s['half_day'], s['absent'], s['leave'], s['wfh']]
         for i, v in enumerate(tail):
             cell = ws.cell(row=r, column=3 + len(days) + i, value=v)
             cell.alignment = CENTER

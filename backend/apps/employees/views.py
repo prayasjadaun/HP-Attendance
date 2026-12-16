@@ -154,6 +154,11 @@ class EmployeeViewSet(CompanyViewSetMixin, viewsets.ModelViewSet):
                 f'{timezone.localtime(record.punch_in):%I:%M %p}.'
             )
         if record and record.leave_id and not record.leave.is_half_day:
+            if record.leave.leave_type.is_wfh:
+                return _bad(
+                    f'{emp.name} is working from home today. '
+                    'Cancel the work from home first to punch in.'
+                )
             return _bad(
                 f'{emp.name} is on {record.leave.leave_type.code} leave today. '
                 'Cancel the leave first to punch in.'
@@ -326,6 +331,7 @@ def dashboard(request):
         'half_day': 0,
         'absent': 0,
         'leave': 0,
+        'wfh': 0,
         'not_marked': 0,
         'in_office': 0,
         'punched_out': 0,
@@ -340,7 +346,9 @@ def dashboard(request):
             stats[rec.status] += 1
             if rec.status in Attendance.PRESENT_STATUSES:
                 stats['present'] += 1
-                if rec.punch_out:
+                if rec.status == Attendance.STATUS_WFH:
+                    pass  # present, but neither in the office nor left
+                elif rec.punch_out:
                     stats['punched_out'] += 1
                 else:
                     stats['in_office'] += 1
@@ -429,12 +437,8 @@ class LeaveTypeViewSet(CompanyViewSetMixin, viewsets.ModelViewSet):
         return LeaveType.objects.filter(company=self.company)
 
     def destroy(self, request, *args, **kwargs):
-        lt = self.get_object()
-        if lt.leaves.exists():
-            lt.is_active = False
-            lt.save(update_fields=['is_active'])
-        else:
-            lt.delete()
+        # Deleted for good, with its leaves (punched days are kept).
+        leave_rules.delete_leave_type(self.get_object())
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

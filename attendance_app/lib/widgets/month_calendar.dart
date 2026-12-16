@@ -16,7 +16,7 @@ class MonthCalendar extends StatelessWidget {
   final ValueChanged<ReportDay>? onDayTap;
 
   static const _weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  static const _legend = ['on_time', 'late', 'half_day', 'absent', 'leave', 'holiday', 'weekly_off'];
+  static const _legend = ['on_time', 'late', 'half_day', 'absent', 'leave', 'wfh', 'holiday', 'weekly_off'];
 
   @override
   Widget build(BuildContext context) {

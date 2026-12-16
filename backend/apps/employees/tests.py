@@ -231,6 +231,45 @@ class LeaveTests(TestCase):
         self.assertEqual(s['leave_by_type'], {'CL': 1.5})
         self.assertEqual(res.data['label'], '14 Dec - 15 Dec 2026')
 
+    def test_wfh_counts_as_present_not_leave(self):
+        from .models import LeaveType
+
+        wfh = LeaveType.objects.get(company=self.company, is_wfh=True)
+        self.assertEqual(wfh.code, 'WFH')
+        self.assertEqual(self.apply('2026-12-14', half=True, lt=wfh).status_code, 400)
+        res = self.apply('2026-12-14', '2026-12-15', lt=wfh)
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertTrue(res.data['is_wfh'])
+        self.assertEqual(
+            set(Attendance.objects.filter(employee=self.emp).values_list('status', flat=True)),
+            {'wfh'},
+        )
+        # CL balance untouched, WFH has no quota
+        bal = self.client.get(f'/api/employees/{self.emp.id}/leave-balance/?year=2026')
+        by_code = {b['code']: b for b in bal.data['balances']}
+        self.assertEqual(by_code['CL']['remaining'], 12)
+        self.assertEqual(by_code['WFH']['used'], 2)
+        self.assertTrue(by_code['WFH']['is_wfh'])
+
+        rep = self.client.get('/api/reports/?from=2026-12-14&to=2026-12-15&days=true')
+        s = rep.data['employees'][0]['summary']
+        self.assertEqual((s['wfh'], s['present'], s['leave'], s['leave_days']), (2, 2, 0, 0))
+        self.assertEqual(s['attendance_percent'], 100)
+
+        dash = self.client.get('/api/dashboard/?date=2026-12-14')
+        self.assertEqual(dash.data['stats']['wfh'], 1)
+        self.assertEqual(dash.data['stats']['present'], 1)
+        self.assertEqual(dash.data['stats']['in_office'], 0)
+
+        now = aware(date(2026, 12, 14), 9, 5)
+        with mock.patch('django.utils.timezone.now', return_value=now):
+            res = self.client.post(f'/api/employees/{self.emp.id}/punch-in/')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('working from home', res.data['detail'])
+
+        self.client.post(f'/api/leaves/{Leave.objects.get().id}/cancel/')
+        self.assertFalse(Attendance.objects.filter(employee=self.emp).exists())
+
 
 class PunchEditTests(TestCase):
     def setUp(self):
@@ -275,3 +314,50 @@ class AutoCheckoutTests(TestCase):
         self.assertEqual(timezone.localtime(a.punch_out, tz).time(), time(18, 0))
         self.assertEqual(a.worked_minutes, 520)
         self.assertEqual(a.status, 'late')
+
+
+class LeaveTypeManageTests(TestCase):
+    def setUp(self):
+        from .models import LeaveType
+
+        self.company = make_company()
+        self.client = logged_in_client(self.company)
+        self.emp = Employee.objects.create(
+            company=self.company, emp_code='E1', name='Test', joining_date=date(2026, 1, 1)
+        )
+        # A custom WFH type made before the WFH kind existed.
+        LeaveType.objects.filter(company=self.company, is_wfh=True).delete()
+        self.lt = LeaveType.objects.create(company=self.company, name='Home', code='HOME')
+
+    def give(self, day):
+        return self.client.post('/api/leaves/', {
+            'employee': self.emp.id, 'leave_type': self.lt.id,
+            'start_date': day, 'end_date': day,
+        })
+
+    def test_switch_used_type_to_wfh_moves_days(self):
+        self.assertEqual(self.give('2026-12-14').status_code, 201)
+        res = self.client.patch(f'/api/leave-types/{self.lt.id}/', {'is_wfh': True}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(Attendance.objects.get(employee=self.emp).status, 'wfh')
+        self.client.patch(f'/api/leave-types/{self.lt.id}/', {'is_wfh': False}, format='json')
+        self.assertEqual(Attendance.objects.get(employee=self.emp).status, 'leave')
+
+    def test_delete_used_type_removes_it_and_its_days(self):
+        from .models import LeaveType
+
+        self.give('2026-12-14')
+        punched = Attendance.objects.create(
+            employee=self.emp, date=date(2026, 12, 15), status='on_time',
+            punch_in=aware(date(2026, 12, 15), 9, 0),
+        )
+        Leave.objects.filter(leave_type=self.lt).update(end_date=date(2026, 12, 15))
+        punched.leave = Leave.objects.get()
+        punched.save()
+        res = self.client.delete(f'/api/leave-types/{self.lt.id}/')
+        self.assertEqual(res.status_code, 204)
+        self.assertFalse(LeaveType.objects.filter(pk=self.lt.id).exists())
+        self.assertFalse(Leave.objects.exists())
+        punched.refresh_from_db()
+        self.assertIsNone(punched.leave_id)
+        self.assertEqual(Attendance.objects.count(), 1)

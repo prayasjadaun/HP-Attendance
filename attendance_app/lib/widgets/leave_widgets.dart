@@ -18,6 +18,7 @@ Color leaveColor(String code) => switch (code) {
   'SL' => AppColors.error,
   'EL' => AppColors.success,
   'LWP' => AppColors.weeklyOff,
+  'WFH' => AppColors.wfh,
   _ => EmployeeAvatar.colorFor(code.codeUnits.fold(0, (a, b) => a + b)),
 };
 
@@ -134,7 +135,10 @@ Future<bool> showLeaveDetail(BuildContext context, Leave l) async {
                     label: 'Counted',
                     value: l.isHalfDay ? 'Half day (0.5)' : '${Fmt.days(l.days)} working day${l.days == 1 ? '' : 's'}',
                   ),
-                  InfoRow(icon: Iconsax.wallet_money_copy, label: 'Pay', value: l.isPaid ? 'Paid' : 'Unpaid'),
+                  if (l.isWfh)
+                    InfoRow(icon: Iconsax.home_wifi_copy, label: 'Type', value: 'Work from home (counted present)')
+                  else
+                    InfoRow(icon: Iconsax.wallet_money_copy, label: 'Pay', value: l.isPaid ? 'Paid' : 'Unpaid'),
                   if (l.reason.isNotEmpty) InfoRow(icon: Iconsax.note_1_copy, label: 'Reason', value: l.reason),
                   InfoRow(
                     icon: Iconsax.user_tick_copy,
@@ -150,16 +154,18 @@ Future<bool> showLeaveDetail(BuildContext context, Leave l) async {
                 style: OutlinedButton.styleFrom(foregroundColor: AppColors.error, side: const BorderSide(color: AppColors.error)),
                 onPressed: () async {
                   final ok = await ctx.confirm(
-                    'Cancel this leave?',
-                    'The days go back to ${l.employeeName}\'s ${l.typeCode} balance.',
-                    ok: 'Cancel leave',
+                    l.isWfh ? 'Cancel work from home?' : 'Cancel this leave?',
+                    l.isWfh
+                        ? 'These days will no longer count as present for ${l.employeeName}.'
+                        : 'The days go back to ${l.employeeName}\'s ${l.typeCode} balance.',
+                    ok: l.isWfh ? 'Cancel WFH' : 'Cancel leave',
                     destructive: true,
                   );
                   if (!ok) return;
                   try {
                     await ApiService.instance.cancelLeave(l.id);
                     if (ctx.mounted) {
-                      ctx.showSnack('Leave cancelled');
+                      ctx.showSnack(l.isWfh ? 'Work from home cancelled' : 'Leave cancelled');
                       Navigator.pop(ctx, true);
                     }
                   } on ApiException catch (e) {
@@ -167,7 +173,7 @@ Future<bool> showLeaveDetail(BuildContext context, Leave l) async {
                   }
                 },
                 icon: const Icon(Iconsax.close_circle_copy, size: 18),
-                label: const Text('Cancel leave'),
+                label: Text(l.isWfh ? 'Cancel work from home' : 'Cancel leave'),
               ),
           ],
         ),

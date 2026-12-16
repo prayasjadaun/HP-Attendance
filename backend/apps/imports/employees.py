@@ -78,6 +78,23 @@ def template_xlsx():
     return out.getvalue()
 
 
+# Columns that only an attendance / punch file has (an employee list never does).
+ATTENDANCE_COLUMNS = {
+    'date', 'attendancedate', 'punchdate', 'workdate', 'logdate', 'logdatetime', 'punchdatetime', 'datetime',
+    'intime', 'outtime', 'timein', 'timeout', 'checkin', 'checkout', 'punchin', 'punchout', 'firstin', 'lastout',
+    'punchtime', 'checktime', 'logtime', 'direction', 'inout',
+}
+
+
+def _refuse_attendance_file(header_row):
+    found = {norm(text(c)) for c in header_row} & ATTENDANCE_COLUMNS
+    if found:
+        raise ImportFileError(
+            'This looks like an attendance file (it has Date / In Time columns), not an employee list. '
+            'Use Settings > Import eSSL attendance for it.'
+        )
+
+
 def parse(file_name, content):
     rows = read_rows(file_name, content)
     columns = {f: aliases for f, (label, aliases) in FIELDS.items()}
@@ -87,6 +104,7 @@ def parse(file_name, content):
         raise ImportFileError(
             'Could not find the header row. Use the template: it needs "Employee Code" and "Full Name" columns.'
         )
+    _refuse_attendance_file(rows[header])
     out = []
     for i, row in enumerate(rows[header + 1:], start=header + 2):
         values = {}

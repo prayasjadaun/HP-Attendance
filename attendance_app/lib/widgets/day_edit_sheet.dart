@@ -112,7 +112,8 @@ class _DayEditSheetState extends State<DayEditSheet> {
     }
   }
 
-  bool get _isFullLeave => widget.day.status == 'leave';
+  bool get _isFullLeave => widget.day.status == 'leave' || _isWfh;
+  bool get _isWfh => widget.day.status == 'wfh';
   bool get _isFuture => DateUtils.dateOnly(widget.day.date).isAfter(DateUtils.dateOnly(DateTime.now()));
 
   static TimeOfDay? _parse(String? v) {
@@ -216,17 +217,19 @@ class _DayEditSheetState extends State<DayEditSheet> {
             if (_isFullLeave || _isFuture)
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: AppColors.leave.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.md)),
+                decoration: BoxDecoration(color: (_isWfh ? AppColors.wfh : AppColors.leave).withValues(alpha: 0.10), borderRadius: BorderRadius.circular(AppRadius.md)),
                 child: Row(
                   children: [
-                    const Icon(Iconsax.airplane_copy, color: AppColors.leave, size: 20),
+                    Icon(_isWfh ? Iconsax.home_wifi_copy : Iconsax.airplane_copy, color: _isWfh ? AppColors.wfh : AppColors.leave, size: 20),
                     12.hGap,
                     Expanded(
                       child: Text(
-                        _isFullLeave
+                        _isWfh
+                            ? 'Work from home${d.note.isNotEmpty ? ' - ${d.note}' : ''}.\nTo change this day, cancel the work from home from the Leaves tab.'
+                            : _isFullLeave
                             ? '${d.leaveCode ?? 'Leave'}${d.note.isNotEmpty ? ' - ${d.note}' : ''}.\nTo change this day, cancel the leave from the Leaves tab.'
-                            : 'Future days can only be set through a leave.',
-                        style: AppTextStyles.caption.copyWith(color: AppColors.leave, fontWeight: FontWeight.w600),
+                            : 'Future days can only be set through a leave or work from home.',
+                        style: AppTextStyles.caption.copyWith(color: _isWfh ? AppColors.wfh : AppColors.leave, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ],

@@ -144,6 +144,9 @@ class Attendance {
   );
 
   bool get isOnFullLeave => leaveCode != null && !leaveIsHalfDay && punchIn == null;
+
+  /// Working from home: counts as present, but has no punches.
+  bool get isWfh => status == 'wfh';
 }
 
 class OfficeSettings {
@@ -243,6 +246,7 @@ class ReportSummary {
   int get halfDay => _i(raw['half_day']);
   int get absent => _i(raw['absent']);
   int get leave => _i(raw['leave']);
+  int get wfh => _i(raw['wfh']);
   int get holiday => _i(raw['holiday']);
   int get weeklyOff => _i(raw['weekly_off']);
   double get attendancePercent =>
@@ -375,6 +379,7 @@ class LeaveType {
     required this.quota,
     required this.isPaid,
     required this.isActive,
+    this.isWfh = false,
   });
 
   final int id;
@@ -384,6 +389,9 @@ class LeaveType {
   final bool isPaid;
   final bool isActive;
 
+  /// Work from home type: its days count as present, not as leave.
+  final bool isWfh;
+
   factory LeaveType.fromJson(Map<String, dynamic> j) => LeaveType(
     id: j['id'],
     name: j['name'],
@@ -391,6 +399,7 @@ class LeaveType {
     quota: j['annual_quota'] == null ? null : double.parse(j['annual_quota'].toString()),
     isPaid: j['is_paid'] ?? true,
     isActive: j['is_active'] ?? true,
+    isWfh: j['is_wfh'] ?? false,
   );
 }
 
@@ -402,6 +411,7 @@ class LeaveBalance {
   String get code => raw['code'];
   String get name => raw['name'];
   bool get isPaid => raw['is_paid'] ?? true;
+  bool get isWfh => raw['is_wfh'] ?? false;
   double? get quota => (raw['quota'] as num?)?.toDouble();
   double get used => _d(raw['used']);
   double? get remaining => (raw['remaining'] as num?)?.toDouble();
@@ -417,6 +427,7 @@ class Leave {
     required this.typeCode,
     required this.typeName,
     required this.isPaid,
+    this.isWfh = false,
     required this.start,
     required this.end,
     required this.isHalfDay,
@@ -435,6 +446,7 @@ class Leave {
   final String typeCode;
   final String typeName;
   final bool isPaid;
+  final bool isWfh;
   final DateTime start;
   final DateTime end;
   final bool isHalfDay;
@@ -456,6 +468,7 @@ class Leave {
     typeCode: j['leave_type_code'] ?? '',
     typeName: j['leave_type_name'] ?? '',
     isPaid: j['is_paid'] ?? true,
+    isWfh: j['is_wfh'] ?? false,
     start: DateTime.parse(j['start_date']),
     end: DateTime.parse(j['end_date']),
     isHalfDay: j['is_half_day'] ?? false,

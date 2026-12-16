@@ -27,7 +27,7 @@ class CalendarDayScreen extends StatefulWidget {
   State<CalendarDayScreen> createState() => _CalendarDayScreenState();
 }
 
-enum _DayFilter { all, present, late, absent, leave, none }
+enum _DayFilter { all, present, late, absent, leave, wfh, none }
 
 class _CalendarDayScreenState extends State<CalendarDayScreen> {
   final _api = ApiService.instance;
@@ -138,7 +138,8 @@ class _CalendarDayScreenState extends State<CalendarDayScreen> {
       _DayFilter.present => DayStats.isPresent(d.status),
       _DayFilter.late => d.status == 'late',
       _DayFilter.absent => d.status == 'absent',
-      _DayFilter.leave => d.status == 'leave' || d.leaveCode != null,
+      _DayFilter.leave => d.status == 'leave' || (d.leaveCode != null && d.status != 'wfh'),
+      _DayFilter.wfh => d.status == 'wfh',
       _DayFilter.none => d.status == 'not_marked',
     };
     final q = _q.trim().toLowerCase();
@@ -227,6 +228,7 @@ class _CalendarDayScreenState extends State<CalendarDayScreen> {
             chip(_DayFilter.late, s.late, 'Late', AppColors.late),
             chip(_DayFilter.absent, s.absent, 'Absent', AppColors.absent),
             chip(_DayFilter.leave, s.leave, 'Leave', AppColors.leave),
+            if (s.wfh > 0) chip(_DayFilter.wfh, s.wfh, 'WFH', AppColors.wfh),
             if (s.notMarked > 0) chip(_DayFilter.none, s.notMarked, 'No record', AppColors.notMarked),
           ],
         ),
@@ -252,6 +254,7 @@ class _CalendarDayScreenState extends State<CalendarDayScreen> {
     'absent' => 0,
     'not_marked' => 1,
     'leave' => 2,
+    'wfh' => 3,
     'late' => 3,
     'half_day' => 4,
     'on_time' => 5,
@@ -285,6 +288,8 @@ class _CalendarDayScreenState extends State<CalendarDayScreen> {
         d.punchOut == null ? 'No punch out' : 'Out ${Fmt.hhmm(d.punchOut)}',
         if (d.lateMinutes > 0) 'Late ${Fmt.minutes(d.lateMinutes)}',
       ].join('  |  ');
+    } else if (d.status == 'wfh') {
+      line = d.note.isNotEmpty ? d.note : 'Working from home';
     } else if (d.status == 'leave') {
       line = d.leaveCode == null ? 'On leave' : '${d.leaveCode} leave';
     } else if (d.status == 'not_marked') {
@@ -316,7 +321,7 @@ class _CalendarDayScreenState extends State<CalendarDayScreen> {
                           style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      if (d.leaveCode != null && d.status != 'leave') ...[
+                      if (d.leaveCode != null && d.status != 'leave' && d.status != 'wfh') ...[
                         6.hGap,
                         Tag('${d.leaveCode} half', color: AppColors.leave),
                       ],

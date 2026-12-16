@@ -301,6 +301,16 @@ class EmployeeImportTests(TestCase):
         self.assertEqual(done.status_code, 400)
         self.assertEqual(Employee.objects.filter(company=self.company).count(), 0)
 
+    def test_attendance_file_is_refused(self):
+        content = xlsx([
+            ['Employee Code', 'Employee Name', 'Date', 'In Time', 'Out Time'],
+            ['HP1', 'Asha', '01-12-2026', '09:10', ''],
+            ['HP1', 'Asha', '02-12-2026', '09:12', ''],
+        ])
+        res = self.preview(content)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('Import eSSL attendance', res.data['detail'])
+
     def test_parse_rejects_sheet_without_header(self):
         with self.assertRaises(emp_import.ImportFileError):
             emp_import.parse('x.xlsx', xlsx([['a', 'b'], ['1', '2']]))

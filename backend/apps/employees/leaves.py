@@ -5,6 +5,9 @@ days before the employee's tracking start are skipped. Each covered day gets
 an Attendance row (status 'leave') linked to the Leave, so the daily views and
 reports pick it up. A half-day leave is one day worth 0.5; the employee can
 still be punched in for the other half.
+
+Work from home is given the same way, through a leave type with is_wfh set:
+its days get status 'wfh' and count as present, not as leave.
 """
 
 from datetime import timedelta
@@ -67,6 +70,7 @@ def balance(employee, year):
                 'code': lt.code,
                 'name': lt.name,
                 'is_paid': lt.is_paid,
+                'is_wfh': lt.is_wfh,
                 'quota': float(quota) if quota is not None else None,
                 'used': float(used),
                 'remaining': float(quota - used) if quota is not None else None,
@@ -83,6 +87,8 @@ def preview(employee, leave_type, start, end, is_half_day):
         raise LeaveError('Split leaves that cross a new year into two requests.')
     if (end - start).days + 1 > MAX_LEAVE_SPAN_DAYS:
         raise LeaveError(f'A leave can span at most {MAX_LEAVE_SPAN_DAYS} days.')
+    if is_half_day and leave_type.is_wfh:
+        raise LeaveError('Work from home is given for full days only.')
     if is_half_day and start != end:
         raise LeaveError('A half-day leave must be a single date.')
     if leave_type.company_id != employee.company_id:
@@ -101,8 +107,9 @@ def preview(employee, leave_type, start, end, is_half_day):
         end_date__gte=start,
     ).first()
     if overlap:
+        kind = 'work from home' if overlap.leave_type.is_wfh else 'leave'
         raise LeaveError(
-            f'{employee.name} already has {overlap.leave_type.code} leave '
+            f'{employee.name} already has {overlap.leave_type.code} {kind} '
             f'from {overlap.start_date:%d %b} to {overlap.end_date:%d %b}.'
         )
 
@@ -117,7 +124,11 @@ def preview(employee, leave_type, start, end, is_half_day):
         if punched:
             raise LeaveError(
                 f'{employee.name} was punched in on {punched.date:%d %b}. '
-                'Use a half-day leave or clear that day first.'
+                + (
+                    'Clear that day first.'
+                    if leave_type.is_wfh
+                    else 'Use a half-day leave or clear that day first.'
+                )
             )
 
     days = Decimal('0.5') if is_half_day else Decimal(len(dates))
@@ -162,7 +173,9 @@ def create_leave(employee, leave_type, start, end, is_half_day, reason, user):
         record.leave = leave
         record.marked_by = user
         if record.punch_in is None:
-            record.status = Attendance.STATUS_LEAVE
+            record.status = (
+                Attendance.STATUS_WFH if leave_type.is_wfh else Attendance.STATUS_LEAVE
+            )
             record.note = label[:255]
             record.recalculate()
         record.save()
@@ -182,3 +195,32 @@ def cancel_leave(leave):
     leave.status = Leave.STATUS_CANCELLED
     leave.cancelled_at = timezone.now()
     leave.save(update_fields=['status', 'cancelled_at'])
+
+
+@transaction.atomic
+def set_type_kind(leave_type, is_wfh):
+    """Switch a type between leave and work from home. Days already given
+    move with it, so the calendar and reports stay consistent."""
+    if leave_type.is_wfh == is_wfh:
+        return
+    old, new = (
+        (Attendance.STATUS_LEAVE, Attendance.STATUS_WFH)
+        if is_wfh
+        else (Attendance.STATUS_WFH, Attendance.STATUS_LEAVE)
+    )
+    Attendance.objects.filter(
+        leave__leave_type=leave_type, punch_in__isnull=True, status=old
+    ).update(status=new)
+    leave_type.is_wfh = is_wfh
+    leave_type.save(update_fields=['is_wfh'])
+
+
+@transaction.atomic
+def delete_leave_type(leave_type):
+    """Remove a type for good, with every leave given under it. Days the
+    leaves created are removed; days with real punches are kept."""
+    Attendance.objects.filter(
+        leave__leave_type=leave_type, punch_in__isnull=True
+    ).delete()
+    Leave.objects.filter(leave_type=leave_type).delete()  # punched days: leave -> NULL
+    leave_type.delete()

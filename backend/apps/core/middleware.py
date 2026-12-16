@@ -1,8 +1,11 @@
+import logging
 import time
 
 from django.conf import settings
 
 from . import api_log
+
+console = logging.getLogger('api')
 
 
 class ApiLogMiddleware:
@@ -12,6 +15,7 @@ class ApiLogMiddleware:
       API_LOG_ENABLED = True
       API_LOG_RESPONSES = 'errors'   # 'all' | 'errors' | 'none'
       API_LOG_MAX_BODY = 4000        # characters kept per body
+      API_LOG_CONSOLE = DEBUG        # also print one line per request to the terminal
     """
 
     def __init__(self, get_response):
@@ -47,6 +51,9 @@ class ApiLogMiddleware:
             if 'json' in res_type and not getattr(response, 'streaming', False):
                 response_body = api_log.body_text(response.content, res_type)
 
+        if getattr(settings, 'API_LOG_CONSOLE', settings.DEBUG):
+            _print(request, response, duration, user, content_type, raw, response_body)
+
         api_log.write(
             direction='incoming',
             method=request.method,
@@ -62,6 +69,27 @@ class ApiLogMiddleware:
             response_body=response_body,
         )
         return response
+
+
+def _print(request, response, duration, user, content_type, raw, response_body):
+    """One terminal line per request; request / error bodies are masked."""
+    who = user.get_username() if user is not None and user.is_authenticated else '-'
+    line = f'{request.method} {api_log.mask_path(request.path)} -> {response.status_code} ({duration} ms) user={who}'
+    sent = ''
+    if raw:
+        sent = api_log.body_text(raw, content_type)
+    elif 'multipart' in content_type:
+        files = ', '.join(f'{f.name} ({f.size} bytes)' for f in request.FILES.values())
+        sent = f'<files: {files}>' if files else ''
+    if sent:
+        line += f'\n    sent: {sent[:500]}'
+    if response.status_code >= 400:
+        got = response_body or api_log.body_text(getattr(response, 'content', b''), response.get('Content-Type', ''))
+        if got:
+            line += f'\n    got:  {got[:800]}'
+        console.warning(line)
+    else:
+        console.info(line)
 
 
 def _client_ip(request):

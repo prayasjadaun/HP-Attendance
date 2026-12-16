@@ -155,11 +155,21 @@ class AttendanceEditSerializer(serializers.Serializer):
 class LeaveTypeSerializer(CompanyScopedSerializer):
     class Meta:
         model = LeaveType
-        fields = ['id', 'name', 'code', 'annual_quota', 'is_paid', 'is_active']
+        fields = ['id', 'name', 'code', 'annual_quota', 'is_paid', 'is_wfh', 'is_active']
 
     def validate_code(self, value):
         value = value.strip().upper()
         return self._unique('code', value, 'A leave type with this code already exists.')
+
+    def update(self, instance, validated_data):
+        # Switching leave <-> WFH also moves the days already given.
+        is_wfh = validated_data.pop('is_wfh', None)
+        instance = super().update(instance, validated_data)
+        if is_wfh is not None:
+            from .leaves import set_type_kind
+
+            set_type_kind(instance, is_wfh)
+        return instance
 
 
 class LeaveSerializer(serializers.ModelSerializer):
@@ -168,6 +178,7 @@ class LeaveSerializer(serializers.ModelSerializer):
     leave_type_code = serializers.CharField(source='leave_type.code', read_only=True)
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
     is_paid = serializers.BooleanField(source='leave_type.is_paid', read_only=True)
+    is_wfh = serializers.BooleanField(source='leave_type.is_wfh', read_only=True)
     created_by_name = serializers.CharField(
         source='created_by.username', read_only=True, default=None
     )
@@ -183,6 +194,7 @@ class LeaveSerializer(serializers.ModelSerializer):
             'leave_type_code',
             'leave_type_name',
             'is_paid',
+            'is_wfh',
             'start_date',
             'end_date',
             'is_half_day',

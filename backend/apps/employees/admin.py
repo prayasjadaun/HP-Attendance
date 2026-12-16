@@ -49,7 +49,7 @@ class OfficeSettingsAdmin(admin.ModelAdmin):
 
 @admin.register(LeaveType)
 class LeaveTypeAdmin(admin.ModelAdmin):
-    list_display = ['code', 'name', 'company', 'annual_quota', 'is_paid', 'is_active']
+    list_display = ['code', 'name', 'company', 'annual_quota', 'is_paid', 'is_wfh', 'is_active']
     list_filter = ['company']
 
 

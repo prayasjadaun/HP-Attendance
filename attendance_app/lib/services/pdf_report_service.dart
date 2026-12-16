@@ -34,6 +34,7 @@ class PdfReportService {
     'half_day': ('Half day', PdfColor.fromInt(0xFFCA8A04)),
     'absent': ('Absent', PdfColor.fromInt(0xFFE11D48)),
     'leave': ('Leave', PdfColor.fromInt(0xFF0EA5E9)),
+    'wfh': ('WFH', PdfColor.fromInt(0xFF14B8A6)),
     'holiday': ('Holiday', PdfColor.fromInt(0xFFA855F7)),
     'weekly_off': ('Week off', PdfColor.fromInt(0xFFA1A4B8)),
     'not_marked': ('Not marked', PdfColor.fromInt(0xFF8A8DA3)),
@@ -281,7 +282,7 @@ class PdfReportService {
             spacing: 10,
             runSpacing: 3,
             children: [
-              for (final k in ['on_time', 'late', 'half_day', 'absent', 'leave', 'holiday', 'weekly_off'])
+              for (final k in ['on_time', 'late', 'half_day', 'absent', 'leave', 'wfh', 'holiday', 'weekly_off'])
                 pw.Row(
                   mainAxisSize: pw.MainAxisSize.min,
                   children: [

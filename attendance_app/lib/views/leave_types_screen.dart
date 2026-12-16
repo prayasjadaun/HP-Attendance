@@ -46,6 +46,7 @@ class _LeaveTypesScreenState extends State<LeaveTypesScreen> {
     final quota = TextEditingController(text: t?.quota == null ? '' : Fmt.days(t!.quota!));
     var paid = t?.isPaid ?? true;
     var active = t?.isActive ?? true;
+    var wfh = t?.isWfh ?? false;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -96,6 +97,19 @@ class _LeaveTypesScreenState extends State<LeaveTypesScreen> {
                       ]),
                       const Divider(),
                       Row(children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Work from home', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
+                              Text('Days count as present, not leave', style: AppTextStyles.caption.copyWith(fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                        CupertinoSwitch(value: wfh, activeTrackColor: AppColors.wfh, onChanged: (v) => setSheet(() => wfh = v)),
+                      ]),
+                      const Divider(),
+                      Row(children: [
                         Expanded(child: Text('Active', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600))),
                         CupertinoSwitch(value: active, activeTrackColor: AppColors.primary, onChanged: (v) => setSheet(() => active = v)),
                       ]),
@@ -116,6 +130,7 @@ class _LeaveTypesScreenState extends State<LeaveTypesScreen> {
                         'code': code.text.trim(),
                         'annual_quota': q.isEmpty ? null : q,
                         'is_paid': paid,
+                        'is_wfh': wfh,
                         'is_active': active,
                       }, id: t?.id);
                       if (ctx.mounted) Navigator.pop(ctx, true);
@@ -128,7 +143,12 @@ class _LeaveTypesScreenState extends State<LeaveTypesScreen> {
                 if (t != null)
                   TextButton(
                     onPressed: () async {
-                      final ok = await ctx.confirm('Delete ${t.code}?', 'If it was ever used it is only disabled.', ok: 'Delete', destructive: true);
+                      final ok = await ctx.confirm(
+                        'Delete ${t.code}?',
+                        'Every leave given as ${t.code} is deleted too, and those days are cleared. Days with punches stay. This cannot be undone.',
+                        ok: 'Delete',
+                        destructive: true,
+                      );
                       if (!ok) return;
                       try {
                         await _api.deleteLeaveType(t.id);
@@ -169,7 +189,7 @@ class _LeaveTypesScreenState extends State<LeaveTypesScreen> {
                           icon: Iconsax.airplane_copy,
                           iconColor: leaveColor(t.code),
                           title: '${t.name}  (${t.code})',
-                          subtitle: [t.isPaid ? 'Paid' : 'Unpaid', if (!t.isActive) 'Disabled'].join('  |  '),
+                          subtitle: [if (t.isWfh) 'Work from home' else (t.isPaid ? 'Paid' : 'Unpaid'), if (!t.isActive) 'Disabled'].join('  |  '),
                           value: t.quota == null ? 'No limit' : '${Fmt.days(t.quota!)} / yr',
                           onTap: () => _edit(t),
                         ),

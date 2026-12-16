@@ -298,7 +298,8 @@ def _day_issues(row, state, dropped, today, tz):
     if state == 'inactive':
         out.append(_issue('info', 'Employee is inactive. This day is skipped.', 'inactive'))
     elif state == 'leave':
-        out.append(_issue('info', f'Full-day leave ({row["existing"]["leave_code"]}) on this day. Skipped.', 'leave'))
+        kind = 'Work from home' if row['existing']['status'] == 'wfh' else 'Full-day leave'
+        out.append(_issue('info', f'{kind} ({row["existing"]["leave_code"]}) on this day. Skipped.', 'leave'))
     elif state == 'manual':
         out.append(_issue('info', 'Already marked in the app. Kept unless you choose to replace.', 'manual'))
     if res['punch_out'] is None:

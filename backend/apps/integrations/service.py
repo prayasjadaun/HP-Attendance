@@ -270,7 +270,11 @@ def _clear_device_day(record):
     record.breaks.all().delete()
     if record.leave_id:
         record.punch_in = record.punch_out = None
-        record.status = Attendance.STATUS_LEAVE
+        record.status = (
+            Attendance.STATUS_WFH
+            if record.leave.leave_type.is_wfh
+            else Attendance.STATUS_LEAVE
+        )
         record.source = Attendance.SOURCE_MANUAL
         record.recalculate()
         record.save()

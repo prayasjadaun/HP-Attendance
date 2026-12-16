@@ -31,6 +31,7 @@ class DayStats {
     required this.notMarked,
     required this.holiday,
     required this.weeklyOff,
+    this.wfh = 0,
   });
 
   final int present;
@@ -41,13 +42,16 @@ class DayStats {
   final int holiday;
   final int weeklyOff;
 
+  /// Working from home (already inside [present]).
+  final int wfh;
+
   /// Employees with a real status on a working day.
   int get counted => present + absent + leave + notMarked;
 
-  static bool isPresent(String s) => s == 'on_time' || s == 'late' || s == 'half_day';
+  static bool isPresent(String s) => s == 'on_time' || s == 'late' || s == 'half_day' || s == 'wfh';
 
   static DayStats of(List<DayEntry> entries) {
-    var present = 0, late = 0, absent = 0, leave = 0, none = 0, holiday = 0, off = 0;
+    var present = 0, late = 0, absent = 0, leave = 0, none = 0, holiday = 0, off = 0, wfh = 0;
     for (final (_, d) in entries) {
       switch (d.status) {
         case 'on_time' || 'half_day':
@@ -55,6 +59,9 @@ class DayStats {
         case 'late':
           present++;
           late++;
+        case 'wfh':
+          present++;
+          wfh++;
         case 'absent':
           absent++;
         case 'leave':
@@ -66,7 +73,7 @@ class DayStats {
         case 'weekly_off':
           off++;
       }
-      if (d.leaveCode != null && d.status != 'leave') leave++;
+      if (d.leaveCode != null && d.status != 'leave' && d.status != 'wfh') leave++;
     }
     return DayStats(
       present: present,
@@ -76,6 +83,7 @@ class DayStats {
       notMarked: none,
       holiday: holiday,
       weeklyOff: off,
+      wfh: wfh,
     );
   }
 }
